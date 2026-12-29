@@ -3,7 +3,6 @@
 [![make.fun · best-curling-game-20261228-2125](https://make.fun/badge/best-curling-game-20261228-2125.svg)](https://make.fun/bounty/best-curling-game-20261228-2125?utm_source=github&utm_medium=readme&utm_campaign=best-curling-game-20261228-2125)
 [![rank](https://make.fun/badge/best-curling-game-20261228-2125/yu-yuan-syf/glacier-cup/rank.svg)](https://make.fun/bounty/best-curling-game-20261228-2125/leaderboard?utm_source=github&utm_medium=readme&utm_campaign=best-curling-game-20261228-2125)
 [![reward](https://make.fun/badge/best-curling-game-20261228-2125/yu-yuan-syf/glacier-cup/reward.svg)](https://make.fun/bounty/best-curling-game-20261228-2125?utm_source=github&utm_medium=readme&utm_campaign=best-curling-game-20261228-2125)
-
 An original, complete curling game that plays offline in a desktop browser from static
 files — no build step, no network requests, no external assets. You skip the Ruby stones
 against Skip Nova's Gold team at the Aurora Iceworks: draw to the button, lay guards,
@@ -11,7 +10,12 @@ freeze onto shot rock and call take-outs, with real rotation curl, ice friction,
 stone-on-stone collisions and sweeping that visibly stretches the slide and straightens
 the line.
 
-![Cover — aiming the draw with the house loaded, brush trail on the ice, end/hammer/score on the broadcast scoreboard](screenshots/1-cover.jpg)
+![Cover — sweeping the last rock of end 4, Ruby down 3:4 with hammer, brush trail on the ice, per-end score strip and broadcast scoreboard](screenshots/1-cover.jpg)
+
+The four screenshots tell one last-rock story — the same real shot advanced
+through the physics, not hand-placed frames: sweep the final stone home,
+aim the double take-out at 3:4 down, both Gold stones fly out, and Ruby
+counts two to win the cup 5:4.
 
 ## Modes
 
@@ -40,8 +44,10 @@ Touch works too: drag to throw, hold the big SWEEP button while the stone slides
 
 ## Rules implemented
 
-Hog line (untouched stones that stop short are burned), sidelines and back line remove
-stones, only stones in the house count, the team holding shot rock scores one per stone
+Hog line (an untouched delivery must fully cross it or it is burned), sidelines
+(touching one removes the stone) and back line (whole stone past it) remove
+stones — one boundary geometry judges the aim preview, the slide and the
+settlement alike. Only stones in the house count, the team holding shot rock scores one per stone
 closer than the rival's best, hammer passes to the team that did not score, blank ends
 keep the hammer. Free guard zone: in the first five shots an opposing guard may not be
 knocked out of play — the sheet is restored and the delivered stone removed. The AI
@@ -76,5 +82,40 @@ Second version: 2x supersampled rendering, layered pebbled ice with scratches an
 sheen, granite stones with reflections and steel handles, broadcast glass scoreboard
 and house cam, clearer curl trajectory with straight reference line, larger weight
 meter, readable sweeping brush with speed readout, and a scoring scene that updates
-the score before highlighting only the scoring stones. Physics, AI and rules unchanged
-(13/13 physics tests still pass).
+the score before highlighting only the scoring stones.
+
+Third version (playtest fixes): the camera always settles back to the fixed
+top-down sheet for aiming (the hack never leaves the frame), guard challenge
+stops must finish short of the house and the weight label is read off the
+predicted resting place (too soft warns HOG RISK), TAKE-OUT / DOUBLE HIT
+banners and flight arrows now fire from real collisions in live play, stones
+fully past the back or side line are dead immediately instead of sliding for
+seconds off-screen, the top boards show the per-end score record, and ice
+noise is toned down so the stones read first. 19/19 headless tests pass,
+including regressions for all four fixes.
+
+Fourth version (acceptance-list fixes): the four screenshots are one real
+last-rock shot advanced through the physics (legal per-end scores, stones
+deducted as thrown, RUBY WINS 5–4); the hog line moved so a centre guard
+can exist, with one boundary geometry shared by the weight label, guard
+definition, AI guard target (with burn margin) and settlement, and a
+marked target zone for the guard challenge; broadcast calls are honest in
+two stages — HIT / DOUBLE HIT while stones move, TAKE-OUT confirmed only
+at settlement from opposing stones that newly left play, arrows drawn in
+sheet coordinates; sweeping releases reliably wherever the pointer lets
+go, aiming only follows inside the sheet, pause/help intercept input and
+timers, and the match-end banner stays up. 35/35 headless tests and a
+16-check real-play browser run pass with zero console errors.
+
+Broadcast design pass: one type scale (display 44 / title 26 / headline 17 /
+body 15 / label 12 / caption 11, nothing smaller), tracked uppercase labels,
+tabular score numerals, and computed contrast above 4.5:1 for every text
+pair (ink on panel 15.7:1, secondary 10.1:1, muted 6.9:1, gold 8.4:1).
+Colour is restrained — deep navy arena, paler desaturated ice, calibrated
+ruby/gold team colours, graphite sheet frame — and a single glass material
+(translucent dark fill, hairline border, top highlight, soft shadow) is
+shared by the scoreboard, house cam, buttons, pills and banners, on the
+functional layer only. Radii follow one system (8/14/16/20), buttons are
+52px tall on an 8px spacing grid, and banners fade out smoothly. Gameplay,
+physics and the four screenshot frames are unchanged; 35/35 tests and the
+16-check browser run still pass.
