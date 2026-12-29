@@ -9,7 +9,7 @@ export const SHEET = {
   left: 36, right: 936, top: 92, bottom: 628,       // painted ice rectangle
   sideTop: 128, sideBottom: 592,                    // sidelines: a stone crossing one is out
   hack: { x: 148, y: 360 },                         // delivery point
-  hogLineX: 676,                                    // delivered stone must cross this
+  hogLineX: 600,                                    // untouched delivery must fully cross this (x - R > hogLineX); drawn and judged from this one value, far enough from the house that a centre guard can exist
   backLineX: 912,                                   // stone fully past this is out
   house: { x: 798, y: 360, radii: [98, 66, 34, 13] }, // 12ft, 8ft, 4ft, button (compressed)
 };
@@ -35,8 +35,8 @@ export const PHYSICS = {
 };
 
 export const TEAMS = [
-  { id: 'ruby', name: 'RUBY', skip: 'You', color: '#d7263d', dark: '#8f1224', light: '#ff8fa0' },
-  { id: 'gold', name: 'GOLD', skip: 'Skip Nova', color: '#f2b705', dark: '#8a6500', light: '#ffe27a' },
+  { id: 'ruby', name: 'RUBY', skip: 'You', color: '#c02a3c', dark: '#7e1626', light: '#e58a97' },
+  { id: 'gold', name: 'GOLD', skip: 'Skip Nova', color: '#c79a1b', dark: '#7a5b00', light: '#e8c766' },
 ];
 
 export const DIFFICULTIES = {

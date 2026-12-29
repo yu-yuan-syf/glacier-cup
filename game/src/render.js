@@ -6,7 +6,35 @@
 import { VIEW, RENDER_SCALE, SHEET, STONE_RADIUS, TEAMS, STONES_PER_END } from './config.js';
 import { distanceToButton, inHouse } from './physics.js';
 
-const FONT = '"Avenir Next", "Segoe UI", system-ui, sans-serif';
+// Broadcast design tokens (Apple HIG-informed): one type scale, restrained
+// colour, glass only on the functional layer. Sizes: display 44 / title 26 /
+// headline 17 / body 15 / label 12 / caption 11 — nothing below 11px.
+// Contrast (computed): ink #F4F8FC on panel #0A1E38 = 15.7:1, secondary
+// #B9CBE0 = 10.1:1, muted #93A9C2 = 6.9:1, gold text #D8B45A = 8.4:1,
+// dark #2A1E00 on gold fill #D9B44A = 8.2:1 — all above the 4.5:1 floor.
+export const FONT = '-apple-system, BlinkMacSystemFont, "SF Pro Text", "Avenir Next", "Segoe UI", system-ui, sans-serif';
+export const INK = '#f4f8fc', SECONDARY = '#b9cbe0', MUTED = '#93a9c2', GOLD = '#d8b45a';
+
+// Unified Liquid-Glass-style functional surface: translucent dark fill (the
+// dimming that keeps text legible over bright ice), hairline border, top
+// highlight, soft shadow. Used for scoreboard, pills, buttons, banners.
+export function glassPanel(ctx, x, y, w, h, r, alpha = 0.88) {
+  ctx.save();
+  ctx.shadowColor = 'rgba(2,10,24,0.42)'; ctx.shadowBlur = 18; ctx.shadowOffsetY = 6;
+  const g = ctx.createLinearGradient(0, y, 0, y + h);
+  g.addColorStop(0, `rgba(17,38,66,${alpha})`); g.addColorStop(1, `rgba(7,20,38,${Math.min(1, alpha + 0.05)})`);
+  ctx.fillStyle = g; roundRect(ctx, x, y, w, h, r); ctx.fill();
+  ctx.restore();
+  ctx.strokeStyle = 'rgba(255,255,255,0.18)'; ctx.lineWidth = 1;
+  roundRect(ctx, x, y, w, h, r); ctx.stroke();
+  ctx.strokeStyle = 'rgba(255,255,255,0.28)';
+  ctx.beginPath(); ctx.moveTo(x + r, y + 0.5); ctx.lineTo(x + w - r, y + 0.5); ctx.stroke();
+}
+export function setType(ctx, weight, size, tracking = 0) {
+  ctx.font = `${weight} ${size}px ${FONT}`;
+  try { ctx.letterSpacing = tracking + 'px'; } catch { /* older canvas */ }
+  try { ctx.fontVariantNumeric = 'tabular-nums'; } catch { /* optional */ }
+}
 
 function roundRect(ctx, x, y, w, h, r) {
   ctx.beginPath();
@@ -19,24 +47,24 @@ function seededRandom(seed) {
 
 export function drawArena(ctx, t) {
   const g = ctx.createLinearGradient(0, 0, 0, VIEW.height);
-  g.addColorStop(0, '#0a1c38'); g.addColorStop(0.45, '#14335f'); g.addColorStop(0.8, '#0d2145'); g.addColorStop(1, '#081426');
+  g.addColorStop(0, '#08172c'); g.addColorStop(0.45, '#0d2444'); g.addColorStop(0.8, '#0a1e38'); g.addColorStop(1, '#050f1f');
   ctx.fillStyle = g; ctx.fillRect(0, 0, VIEW.width, VIEW.height);
   // Floodlight glows washing down from the arena roof.
   for (const fx of [240, 640, 1040]) {
     const glow = ctx.createRadialGradient(fx, -60, 10, fx, -60, 520);
-    glow.addColorStop(0, 'rgba(190,225,255,0.20)'); glow.addColorStop(1, 'rgba(190,225,255,0)');
+    glow.addColorStop(0, 'rgba(170,210,245,0.13)'); glow.addColorStop(1, 'rgba(190,225,255,0)');
     ctx.fillStyle = glow; ctx.fillRect(fx - 520, 0, 1040, 460);
   }
   // Aurora ribbons — layered strokes for a soft neon falloff.
   for (let band = 0; band < 3; band++) {
-    for (const [lw, alpha] of [[26, 0.05], [15, 0.09], [7, 0.16]]) {
+    for (const [lw, alpha] of [[22, 0.03], [12, 0.05], [5, 0.08]]) {
       ctx.beginPath();
       for (let x = 0; x <= VIEW.width; x += 10) {
         const y = 24 + band * 15 + Math.sin(x / 190 + t / 2600 + band * 1.7) * 13
           + Math.sin(x / 57 - t / 1700 + band) * 3;
         x === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
       }
-      ctx.strokeStyle = ['rgba(64,255,190,', 'rgba(90,200,255,', 'rgba(190,120,255,'][band] + alpha + ')';
+      ctx.strokeStyle = ['rgba(94,214,188,', 'rgba(110,180,230,', 'rgba(150,170,220,'][band] + alpha + ')';
       ctx.lineWidth = lw - band * 2; ctx.lineCap = 'round'; ctx.stroke();
     }
   }
@@ -45,23 +73,22 @@ export function drawArena(ctx, t) {
   for (let row = 0; row < 3; row++) {
     for (let i = 0; i < 150; i++) {
       const x = rand() * VIEW.width, y = 56 + row * 9 + rand() * 5;
-      ctx.fillStyle = `hsla(${Math.floor(rand() * 360)},${35 + rand() * 35}%,${45 + rand() * 35}%,${0.35 + row * 0.16})`;
+      ctx.fillStyle = `hsla(${205 + Math.floor(rand() * 30)},${18 + rand() * 18}%,${52 + rand() * 26}%,${0.14 + row * 0.07})`;
       ctx.beginPath(); ctx.arc(x, y, 2.1, 0, Math.PI * 2); ctx.fill();
     }
   }
   // Title block with a gold rule.
-  ctx.fillStyle = '#f2f8ff'; ctx.font = `900 26px ${FONT}`; ctx.textAlign = 'left';
-  ctx.shadowColor = 'rgba(90,200,255,0.55)'; ctx.shadowBlur = 12;
+  ctx.fillStyle = INK; setType(ctx, 800, 24, 2.4); ctx.textAlign = 'left';
   ctx.fillText('GLACIER CUP', 38, 44);
-  ctx.shadowBlur = 0;
   const rule = ctx.createLinearGradient(38, 0, 196, 0);
-  rule.addColorStop(0, '#ffd75e'); rule.addColorStop(1, 'rgba(255,215,94,0)');
-  ctx.fillStyle = rule; ctx.fillRect(38, 52, 158, 2.5);
-  ctx.font = `600 13px ${FONT}`; ctx.fillStyle = '#a9cbe9';
-  ctx.fillText('AURORA ICEWORKS · SHEET 7 · TOP-DOWN CHAMPIONSHIP CURLING', 212, 44);
+  rule.addColorStop(0, GOLD); rule.addColorStop(1, 'rgba(216,180,90,0)');
+  ctx.fillStyle = rule; ctx.fillRect(38, 54, 158, 2);
+  setType(ctx, 600, 11, 1.8); ctx.fillStyle = MUTED;
+  ctx.fillText('AURORA ICEWORKS · SHEET 7 · TOP-DOWN CHAMPIONSHIP CURLING', 264, 44);
+  setType(ctx, 600, 15, 0);
   // Vignette to seat the sheet in the arena.
   const vig = ctx.createRadialGradient(640, 360, 420, 640, 360, 860);
-  vig.addColorStop(0, 'rgba(0,0,0,0)'); vig.addColorStop(1, 'rgba(2,8,20,0.42)');
+  vig.addColorStop(0, 'rgba(0,0,0,0)'); vig.addColorStop(1, 'rgba(2,8,20,0.34)');
   ctx.fillStyle = vig; ctx.fillRect(0, 0, VIEW.width, VIEW.height);
 }
 
@@ -78,31 +105,31 @@ export function drawSheet(ctx) {
   // Drop shadow under the whole sheet, then wooden boards with plank grain.
   ctx.save();
   ctx.shadowColor = 'rgba(0,0,0,0.55)'; ctx.shadowBlur = 26; ctx.shadowOffsetY = 10;
-  ctx.fillStyle = '#4a2f18'; roundRect(ctx, left - 15, top - 15, right - left + 30, bottom - top + 30, 20); ctx.fill();
+  ctx.fillStyle = '#141f2c'; roundRect(ctx, left - 15, top - 15, right - left + 30, bottom - top + 30, 20); ctx.fill();
   ctx.restore();
   const wood = ctx.createLinearGradient(0, top - 15, 0, bottom + 15);
-  wood.addColorStop(0, '#8a5c33'); wood.addColorStop(0.5, '#6e4525'); wood.addColorStop(1, '#55351b');
+  wood.addColorStop(0, '#2a3a4c'); wood.addColorStop(0.5, '#1c2a3a'); wood.addColorStop(1, '#121e2c');
   ctx.fillStyle = wood; roundRect(ctx, left - 15, top - 15, right - left + 30, bottom - top + 30, 20); ctx.fill();
   ctx.save(); roundRect(ctx, left - 15, top - 15, right - left + 30, bottom - top + 30, 20); ctx.clip();
   for (let i = 0; i < 260; i++) { // grain streaks
     const y = top - 15 + rand() * (bottom - top + 30);
-    ctx.strokeStyle = `rgba(${rand() > 0.5 ? '255,214,160' : '40,22,8'},${0.05 + rand() * 0.09})`;
+    ctx.strokeStyle = `rgba(${rand() > 0.5 ? '190,215,240' : '6,14,26'},${0.03 + rand() * 0.05})`;
     ctx.lineWidth = 0.8 + rand() * 1.4;
     ctx.beginPath(); ctx.moveTo(left - 15, y);
     ctx.bezierCurveTo(left + 300, y + (rand() - 0.5) * 6, right - 300, y + (rand() - 0.5) * 6, right + 15, y);
     ctx.stroke();
   }
   ctx.restore();
-  ctx.strokeStyle = 'rgba(255,220,170,0.35)'; ctx.lineWidth = 1.5;
+  ctx.strokeStyle = 'rgba(190,215,240,0.28)'; ctx.lineWidth = 1;
   roundRect(ctx, left - 15, top - 15, right - left + 30, bottom - top + 30, 20); ctx.stroke();
 
   // Ice base: diagonal depth gradient + a cool pool of light over the house.
   const ice = ctx.createLinearGradient(left, top, right, bottom);
-  ice.addColorStop(0, '#b9dcf6'); ice.addColorStop(0.35, '#8fc3ec'); ice.addColorStop(0.7, '#74aede'); ice.addColorStop(1, '#a8d4f4');
+  ice.addColorStop(0, '#d7e9f6'); ice.addColorStop(0.35, '#bcd8ee'); ice.addColorStop(0.7, '#a9c9e4'); ice.addColorStop(1, '#c9e0f2');
   ctx.fillStyle = ice; roundRect(ctx, left, top, right - left, bottom - top, 10); ctx.fill();
   ctx.save(); roundRect(ctx, left, top, right - left, bottom - top, 10); ctx.clip();
   const pool = ctx.createRadialGradient(house.x, house.y, 20, house.x, house.y, 340);
-  pool.addColorStop(0, 'rgba(255,255,255,0.30)'); pool.addColorStop(1, 'rgba(255,255,255,0)');
+  pool.addColorStop(0, 'rgba(255,255,255,0.22)'); pool.addColorStop(1, 'rgba(255,255,255,0)');
   ctx.fillStyle = pool; ctx.fillRect(left, top, right - left, bottom - top);
   const hackPool = ctx.createRadialGradient(hack.x, hack.y, 10, hack.x, hack.y, 260);
   hackPool.addColorStop(0, 'rgba(255,255,255,0.16)'); hackPool.addColorStop(1, 'rgba(255,255,255,0)');
@@ -111,8 +138,8 @@ export function drawSheet(ctx) {
   // Pebble strata: three size/alpha layers so the surface reads as frozen spray.
   const strata = [
     { n: 9000, rMin: 0.5, rMax: 1.1, light: 0.34, dark: 0.16 },
-    { n: 4200, rMin: 1.0, rMax: 1.9, light: 0.5, dark: 0.26 },
-    { n: 1300, rMin: 1.8, rMax: 2.9, light: 0.62, dark: 0.34 },
+    { n: 3200, rMin: 1.0, rMax: 1.9, light: 0.42, dark: 0.22 },
+    { n: 700, rMin: 1.8, rMax: 2.9, light: 0.42, dark: 0.24 },
   ];
   for (const st of strata) {
     for (let i = 0; i < st.n; i++) {
@@ -129,11 +156,11 @@ export function drawSheet(ctx) {
     }
   }
   // Slide scratches: long polished lanes with varied weight.
-  for (let i = 0; i < 230; i++) {
+  for (let i = 0; i < 150; i++) {
     const y = top + 24 + rand() * (bottom - top - 48);
     const x = left + rand() * (right - left - 260);
     const len = 70 + rand() * 230;
-    ctx.strokeStyle = `rgba(255,255,255,${0.14 + rand() * 0.4})`;
+    ctx.strokeStyle = `rgba(255,255,255,${0.10 + rand() * 0.28})`;
     ctx.lineWidth = 0.7 + rand() * 1.9; ctx.lineCap = 'round';
     ctx.beginPath(); ctx.moveTo(x, y);
     ctx.quadraticCurveTo(x + len / 2, y + (rand() - 0.5) * 7, x + len, y + (rand() - 0.5) * 4);
@@ -166,23 +193,6 @@ export function drawSheet(ctx) {
   }
   ctx.restore();
 
-  // Rink-side ad boards: gradient panels with gloss and rivets.
-  ctx.font = `800 12px ${FONT}`; ctx.textAlign = 'center';
-  const ads = [['NORTHLIGHT TEA', '#16457e', '#0d2c54'], ['PEBBLE & CO', '#8f1d3e', '#5c1027'],
-               ['FROSTLINE AIR', '#117a5c', '#0a4d39'], ['BUTTON BAKERY', '#7a4d12', '#4d3007']];
-  ads.forEach(([ad, c1, c2], i) => {
-    const x = left + 110 + i * 225;
-    const panel = ctx.createLinearGradient(0, top + 6, 0, top + 27);
-    panel.addColorStop(0, c1); panel.addColorStop(1, c2);
-    ctx.fillStyle = panel; roundRect(ctx, x - 86, top + 6, 172, 21, 5); ctx.fill();
-    ctx.fillStyle = 'rgba(255,255,255,0.22)'; roundRect(ctx, x - 86, top + 6, 172, 8, 5); ctx.fill();
-    ctx.strokeStyle = 'rgba(255,255,255,0.4)'; ctx.lineWidth = 1;
-    roundRect(ctx, x - 86, top + 6, 172, 21, 5); ctx.stroke();
-    ctx.fillStyle = '#fff'; ctx.fillText(ad, x, top + 21);
-    ctx.fillStyle = 'rgba(255,255,255,0.65)';
-    for (const rx of [x - 78, x + 78]) { ctx.beginPath(); ctx.arc(rx, top + 16.5, 1.8, 0, Math.PI * 2); ctx.fill(); }
-  });
-
   // Painted lines with a soft under-glow, as if sealed beneath clear ice.
   const line = (x1, y1, x2, y2, color, w) => {
     ctx.strokeStyle = color; ctx.lineWidth = w; ctx.lineCap = 'round';
@@ -190,17 +200,19 @@ export function drawSheet(ctx) {
     ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
     ctx.shadowBlur = 0;
   };
-  line(left + 8, house.y, right - 8, house.y, 'rgba(70,130,190,0.5)', 2);
-  for (const y of [sideTop, sideBottom]) line(left + 8, y, right - 8, y, '#2b6cb0', 3);
-  line(hogLineX, sideTop, hogLineX, sideBottom, '#d7263d', 7);
-  for (const x of [backLineX, house.x]) line(x, sideTop, x, sideBottom, 'rgba(43,108,176,0.85)', 3);
-  ctx.fillStyle = '#7a1f2b'; ctx.font = `800 11px ${FONT}`;
-  ctx.fillText('HOG LINE', hogLineX, sideBottom + 21);
-  ctx.fillStyle = '#2b6cb0'; ctx.fillText('BACK LINE', backLineX - 6, sideBottom + 21);
+  line(left + 8, house.y, right - 8, house.y, 'rgba(61,111,168,0.42)', 2);
+  for (const y of [sideTop, sideBottom]) line(left + 8, y, right - 8, y, '#3d6fa8', 3);
+  line(hogLineX, sideTop, hogLineX, sideBottom, '#c02a3c', 5);
+  for (const x of [backLineX, house.x]) line(x, sideTop, x, sideBottom, 'rgba(61,111,168,0.8)', 3);
+  setType(ctx, 700, 11, 1.2); ctx.textAlign = 'center';
+  ctx.fillStyle = '#7a1f2b'; ctx.fillText('HOG LINE', hogLineX, sideBottom + 21);
+  // Centred inside the sheet so BACK LINE never clips at the board edge.
+  ctx.fillStyle = '#1d4e79'; ctx.fillText('BACK LINE', backLineX - 34, sideBottom + 21);
+  ctx.textAlign = 'left';
 
   // The house: painted rings with radial shading, speckle texture, inner shadow.
   const ringPaint = [
-    ['#2f86e8', '#0f4f9e'], ['#ffffff', '#d9e8f5'], ['#ef4258', '#b01226'], ['#ffffff', '#e3eef8'],
+    ['#2c5ea8', '#173e7a'], ['#ffffff', '#dbe7f2'], ['#c02a3c', '#8e1b2c'], ['#ffffff', '#e6eef6'],
   ];
   house.radii.forEach((r, i) => {
     const paint = ctx.createRadialGradient(house.x - r * 0.35, house.y - r * 0.4, r * 0.15, house.x, house.y, r);
@@ -234,10 +246,40 @@ export function drawSheet(ctx) {
       ctx.beginPath(); ctx.moveTo(gx, hy + 3); ctx.lineTo(gx, hy + 13); ctx.stroke();
     }
   }
-  ctx.fillStyle = '#2b6cb0'; ctx.font = `800 11px ${FONT}`; ctx.fillText('HACK', hack.x - 9, hack.y + 52);
+  ctx.fillStyle = '#1d4e79'; setType(ctx, 700, 11, 1.2); ctx.textAlign = 'center';
+  ctx.fillText('HACK', hack.x, hack.y + 52); ctx.textAlign = 'left';
 
   iceLayer = layer;
   realCtx.drawImage(iceLayer, 0, 0, VIEW.width, VIEW.height);
+}
+
+// Top strip: per-end score record (replaces the old baked ad boards). Drawn
+// per frame outside the camera transform so it never drifts with the push-in.
+export function drawEndStrip(ctx, state) {
+  const { left, top } = SHEET;
+  ctx.save(); ctx.textAlign = 'center';
+  if (state.mode === 'challenge') {
+    glassPanel(ctx, left + 110, top + 6, 680, 24, 8, 0.9);
+    ctx.fillStyle = INK; setType(ctx, 700, 11, 1.4);
+    ctx.fillText(`SHOT CHALLENGES · ${state.end} OF ${state.totalEnds}`, left + 450, top + 22);
+    ctx.restore(); return;
+  }
+  for (let i = 0; i < state.totalEnds; i++) {
+    const x = left + 110 + i * 225;
+    const done = state.endScores && state.endScores[i];
+    const current = i + 1 === state.end && state.phase !== 'matchEnd';
+    glassPanel(ctx, x - 86, top + 6, 172, 24, 8, current ? 0.94 : 0.88);
+    if (current) {
+      ctx.strokeStyle = 'rgba(216,180,90,0.85)'; ctx.lineWidth = 1.2;
+      roundRect(ctx, x - 86, top + 6, 172, 24, 8); ctx.stroke();
+    }
+    setType(ctx, 700, 11, 0.6);
+    ctx.fillStyle = current ? GOLD : done ? INK : MUTED;
+    const label = done ? `END ${i + 1}   RUBY ${done[0]} — ${done[1]} GOLD`
+      : current ? `END ${i + 1} · LIVE` : `END ${i + 1}`;
+    ctx.fillText(label, x, top + 22);
+  }
+  ctx.restore();
 }
 
 export function drawStone(ctx, stone, t, highlighted) {
@@ -247,7 +289,7 @@ export function drawStone(ctx, stone, t, highlighted) {
   const R = STONE_RADIUS;
   // Soft contact shadow + stretched reflection on the polished ice.
   const shadow = ctx.createRadialGradient(stone.x + 3, stone.y + 7, 2, stone.x + 3, stone.y + 7, R + 7);
-  shadow.addColorStop(0, 'rgba(8,30,66,0.52)'); shadow.addColorStop(0.7, 'rgba(8,30,66,0.28)'); shadow.addColorStop(1, 'rgba(8,30,66,0)');
+  shadow.addColorStop(0, 'rgba(8,30,66,0.40)'); shadow.addColorStop(0.7, 'rgba(8,30,66,0.20)'); shadow.addColorStop(1, 'rgba(8,30,66,0)');
   ctx.beginPath(); ctx.ellipse(stone.x + 3, stone.y + 7, R + 6, (R + 6) * 0.8, 0, 0, Math.PI * 2);
   ctx.fillStyle = shadow; ctx.fill();
   const refl = ctx.createRadialGradient(stone.x, stone.y + R + 6, 1, stone.x, stone.y + R + 6, R);
@@ -318,11 +360,11 @@ export function drawStone(ctx, stone, t, highlighted) {
   ctx.stroke();
   // Specular kiss on the dome.
   ctx.beginPath(); ctx.ellipse(stone.x - 6.5, stone.y - 8.5, 4.6, 2.8, -0.6, 0, Math.PI * 2);
-  ctx.fillStyle = 'rgba(255,255,255,0.75)'; ctx.fill();
+  ctx.fillStyle = 'rgba(255,255,255,0.6)'; ctx.fill();
   if (highlighted) {
     ctx.beginPath(); ctx.arc(stone.x, stone.y, R + 6 + Math.sin(t / 180) * 2, 0, Math.PI * 2);
-    ctx.strokeStyle = 'rgba(255,196,0,0.95)'; ctx.lineWidth = 3;
-    ctx.shadowColor = 'rgba(255,196,0,0.8)'; ctx.shadowBlur = 10; ctx.stroke(); ctx.shadowBlur = 0;
+    ctx.strokeStyle = 'rgba(216,180,90,0.95)'; ctx.lineWidth = 2.5;
+    ctx.shadowColor = 'rgba(216,180,90,0.55)'; ctx.shadowBlur = 8; ctx.stroke(); ctx.shadowBlur = 0;
   }
   ctx.restore();
 }
@@ -330,8 +372,8 @@ export function drawStone(ctx, stone, t, highlighted) {
 export function drawBrushTrail(ctx, trail, particles) {
   if (trail.length > 1) {
     ctx.save(); ctx.lineCap = 'round'; ctx.lineJoin = 'round';
-    const layers = [[34, 'rgba(255,255,255,0.30)'], [24, 'rgba(240,250,255,0.55)'],
-                    [15, 'rgba(255,255,255,0.92)'], [5, 'rgba(90,180,255,0.85)']];
+    const layers = [[30, 'rgba(255,255,255,0.22)'], [20, 'rgba(240,250,255,0.45)'],
+                    [12, 'rgba(255,255,255,0.85)'], [4, 'rgba(110,180,230,0.7)']];
     for (const [w, color] of layers) {
       ctx.beginPath();
       trail.forEach((p, i) => i === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y));
@@ -361,8 +403,8 @@ export function drawSweepers(ctx, stone, t, teamIndex) {
   ctx.save(); ctx.lineCap = 'round';
   for (let i = 0; i < 3; i++) {
     const cx = stone.x + ux * (52 + i * 22), cy = stone.y + uy * (52 + i * 22);
-    ctx.strokeStyle = `rgba(255,196,0,${0.95 - i * 0.22})`; ctx.lineWidth = 5;
-    ctx.shadowColor = 'rgba(255,170,0,0.7)'; ctx.shadowBlur = 7;
+    ctx.strokeStyle = `rgba(216,180,90,${0.9 - i * 0.2})`; ctx.lineWidth = 4;
+    ctx.shadowColor = 'rgba(216,180,90,0.45)'; ctx.shadowBlur = 5;
     ctx.beginPath();
     ctx.moveTo(cx - uy * 13 - ux * 8, cy + ux * 13 - uy * 8);
     ctx.lineTo(cx + ux * 8, cy + uy * 8);
@@ -413,118 +455,98 @@ export function drawAimPreview(ctx, path, weightLabel, spin = 0) {
     ctx.setLineDash([]);
     ctx.beginPath();
     pts.forEach((p, i) => i === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y));
-    ctx.strokeStyle = 'rgba(255,255,255,0.92)'; ctx.lineWidth = 10;
+    ctx.strokeStyle = 'rgba(255,255,255,0.88)'; ctx.lineWidth = 7;
     ctx.shadowColor = 'rgba(255,255,255,0.65)'; ctx.shadowBlur = 8; ctx.stroke(); ctx.shadowBlur = 0;
     ctx.setLineDash([1, 17]); ctx.lineCap = 'round';
     ctx.beginPath();
     pts.forEach((p, i) => i === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y));
-    ctx.strokeStyle = '#d7263d'; ctx.lineWidth = 7.5; ctx.stroke();
+    ctx.strokeStyle = '#c02a3c'; ctx.lineWidth = 5.5; ctx.stroke();
     ctx.setLineDash([]);
     for (let i = 8; i < pts.length; i += 9) {
       ctx.beginPath(); ctx.arc(pts[i].x, pts[i].y, STONE_RADIUS - 3, 0, Math.PI * 2);
       ctx.fillStyle = 'rgba(255,255,255,0.20)'; ctx.fill();
-      ctx.strokeStyle = 'rgba(215,38,61,0.5)'; ctx.lineWidth = 2.5; ctx.stroke();
+      ctx.strokeStyle = 'rgba(192,42,60,0.45)'; ctx.lineWidth = 2.5; ctx.stroke();
     }
     if (spin !== 0) {
       const mid = pts[Math.floor(pts.length * 0.45)];
       const cy2 = mid.y + (spin > 0 ? 52 : -42);
-      ctx.fillStyle = 'rgba(8,24,48,0.94)'; roundRect(ctx, mid.x - 52, cy2 - 20, 104, 28, 14); ctx.fill();
-      ctx.strokeStyle = '#ffd75e'; ctx.lineWidth = 2; ctx.stroke();
-      ctx.fillStyle = '#ffd75e'; ctx.font = `900 17px ${FONT}`; ctx.textAlign = 'center';
-      ctx.fillText(spin > 0 ? 'CURL ↻' : '↺ CURL', mid.x, cy2);
+      glassPanel(ctx, mid.x - 52, cy2 - 20, 104, 28, 14, 0.92);
+      ctx.fillStyle = GOLD; setType(ctx, 700, 13, 1.2); ctx.textAlign = 'center';
+      ctx.fillText(spin > 0 ? 'CURL ↻' : '↺ CURL', mid.x, cy2 - 1);
     }
   }
   ctx.beginPath(); ctx.arc(rest.x, rest.y, STONE_RADIUS + 2, 0, Math.PI * 2);
-  ctx.strokeStyle = path.hit ? '#ff8c00' : '#d7263d'; ctx.lineWidth = 4;
+  ctx.strokeStyle = path.hit ? '#d97c1e' : '#c02a3c'; ctx.lineWidth = 3.5;
   ctx.shadowColor = path.hit ? 'rgba(255,140,0,0.8)' : 'rgba(215,38,61,0.7)'; ctx.shadowBlur = 9;
   ctx.stroke(); ctx.shadowBlur = 0;
   ctx.beginPath(); ctx.arc(rest.x, rest.y, 4, 0, Math.PI * 2);
-  ctx.fillStyle = path.hit ? '#ff8c00' : '#d7263d'; ctx.fill();
+  ctx.fillStyle = path.hit ? '#d97c1e' : '#c02a3c'; ctx.fill();
   const label = path.hit ? 'HIT!' : weightLabel;
-  ctx.font = `800 15px ${FONT}`;
-  const lw = ctx.measureText(label).width + 24, lx = rest.x - lw / 2, ly = rest.y - STONE_RADIUS - 42;
-  ctx.fillStyle = 'rgba(8,24,48,0.94)'; roundRect(ctx, lx, ly, lw, 26, 13); ctx.fill();
-  ctx.strokeStyle = '#ffd75e'; ctx.lineWidth = 2; ctx.stroke();
-  ctx.fillStyle = '#ffd75e'; ctx.textAlign = 'center';
-  ctx.fillText(label, rest.x, ly + 18);
+  setType(ctx, 700, 12, 1);
+  const lw = ctx.measureText(label).width + 28, lx = rest.x - lw / 2, ly = rest.y - STONE_RADIUS - 44;
+  glassPanel(ctx, lx, ly, lw, 26, 13, 0.92);
+  ctx.fillStyle = GOLD; ctx.textAlign = 'center';
+  ctx.fillText(label, rest.x, ly + 17);
   ctx.restore();
 }
 
 // Right-hand scoreboard: glass broadcast panel, end/hammer/score, house-cam inset.
 export function drawScoreboard(ctx, state) {
   const x = 958, w = 286;
-  ctx.save();
-  ctx.shadowColor = 'rgba(0,0,0,0.5)'; ctx.shadowBlur = 20; ctx.shadowOffsetY = 6;
-  const panel = ctx.createLinearGradient(x, 92, x + w, 628);
-  panel.addColorStop(0, 'rgba(16,44,80,0.96)'); panel.addColorStop(0.5, 'rgba(9,28,56,0.96)');
-  panel.addColorStop(1, 'rgba(6,18,40,0.97)');
-  ctx.fillStyle = panel; roundRect(ctx, x, 92, w, 536, 16); ctx.fill();
-  ctx.restore();
-  ctx.strokeStyle = 'rgba(150,210,255,0.55)'; ctx.lineWidth = 1.6;
-  roundRect(ctx, x, 92, w, 536, 16); ctx.stroke();
-  ctx.strokeStyle = 'rgba(255,255,255,0.14)'; ctx.lineWidth = 1;
-  roundRect(ctx, x + 3, 95, w - 6, 530, 14); ctx.stroke();
-  const gloss = ctx.createLinearGradient(0, 92, 0, 300);
-  gloss.addColorStop(0, 'rgba(255,255,255,0.13)'); gloss.addColorStop(1, 'rgba(255,255,255,0)');
-  ctx.fillStyle = gloss; roundRect(ctx, x + 3, 95, w - 6, 210, 14); ctx.fill();
-
-  ctx.textAlign = 'center'; ctx.fillStyle = '#ffd75e'; ctx.font = `900 17px ${FONT}`;
-  ctx.shadowColor = 'rgba(255,190,40,0.55)'; ctx.shadowBlur = 9;
-  ctx.fillText(`END ${state.end} OF ${state.totalEnds}`, x + w / 2, 124);
-  ctx.shadowBlur = 0;
+  glassPanel(ctx, x, 92, w, 536, 20, 0.94);
+  ctx.textAlign = 'center'; ctx.fillStyle = GOLD; setType(ctx, 700, 12, 2.2);
+  ctx.fillText(`END ${state.end} OF ${state.totalEnds}`, x + w / 2, 122);
   TEAMS.forEach((team, i) => {
-    const y = 142 + i * 86;
+    const y = 138 + i * 88;
     const active = i === state.turnTeam && state.phase !== 'matchEnd';
-    const row = ctx.createLinearGradient(x + 14, y, x + w - 14, y + 76);
-    row.addColorStop(0, active ? 'rgba(255,215,94,0.24)' : 'rgba(255,255,255,0.08)');
-    row.addColorStop(1, active ? 'rgba(255,215,94,0.07)' : 'rgba(255,255,255,0.03)');
-    ctx.fillStyle = row; roundRect(ctx, x + 14, y, w - 28, 76, 12); ctx.fill();
-    ctx.strokeStyle = active ? 'rgba(255,215,94,0.65)' : 'rgba(255,255,255,0.12)'; ctx.lineWidth = 1.4;
-    roundRect(ctx, x + 14, y, w - 28, 76, 12); ctx.stroke();
-    const chip = ctx.createRadialGradient(x + 38, y + 31, 2, x + 44, y + 38, 19);
+    ctx.fillStyle = active ? 'rgba(216,180,90,0.10)' : 'rgba(255,255,255,0.045)';
+    roundRect(ctx, x + 16, y, w - 32, 76, 14); ctx.fill();
+    ctx.strokeStyle = active ? 'rgba(216,180,90,0.45)' : 'rgba(255,255,255,0.10)'; ctx.lineWidth = 1;
+    roundRect(ctx, x + 16, y, w - 32, 76, 14); ctx.stroke();
+    if (active) { ctx.fillStyle = GOLD; roundRect(ctx, x + 16, y + 14, 3, 48, 1.5); ctx.fill(); }
+    const chip = ctx.createRadialGradient(x + 40, y + 31, 2, x + 46, y + 38, 18);
     chip.addColorStop(0, team.light); chip.addColorStop(0.6, team.color); chip.addColorStop(1, team.dark);
-    ctx.beginPath(); ctx.arc(x + 44, y + 38, 17, 0, Math.PI * 2); ctx.fillStyle = chip; ctx.fill();
-    ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; ctx.stroke();
-    ctx.beginPath(); ctx.ellipse(x + 38, y + 30, 6, 3.6, -0.6, 0, Math.PI * 2);
-    ctx.fillStyle = 'rgba(255,255,255,0.65)'; ctx.fill();
-    ctx.textAlign = 'left'; ctx.fillStyle = '#fff'; ctx.font = `900 19px ${FONT}`;
-    ctx.fillText(team.name, x + 72, y + 32);
-    ctx.font = `600 12px ${FONT}`; ctx.fillStyle = '#a9cbe9';
-    ctx.fillText(i === 0 ? 'Skip: You' : 'Skip: Nova (AI)', x + 72, y + 52);
-    if (state.hammerTeam === i) {
-      ctx.fillStyle = '#ffd75e'; ctx.font = `900 13px ${FONT}`;
-      ctx.fillText('🔨 HAMMER', x + 150, y + 32);
+    ctx.beginPath(); ctx.arc(x + 46, y + 38, 15, 0, Math.PI * 2); ctx.fillStyle = chip; ctx.fill();
+    ctx.strokeStyle = 'rgba(255,255,255,0.85)'; ctx.lineWidth = 1.5; ctx.stroke();
+    ctx.beginPath(); ctx.ellipse(x + 41, y + 31, 5, 3, -0.6, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(255,255,255,0.55)'; ctx.fill();
+    ctx.textAlign = 'left'; ctx.fillStyle = INK; setType(ctx, 700, 17, 1.2);
+    ctx.fillText(team.name, x + 72, y + 34);
+    setType(ctx, 600, 12, 0.2); ctx.fillStyle = SECONDARY;
+    ctx.fillText(i === 0 ? 'Skip: You' : 'Skip: Nova (AI)', x + 72, y + 54);
+    // No next-end hammer to show once the match is decided.
+    if (state.hammerTeam === i && state.phase !== 'matchEnd' &&
+        !(state.phase === 'endScore' && state.end >= state.totalEnds)) {
+      ctx.fillStyle = GOLD; setType(ctx, 700, 11, 1.4);
+      ctx.fillText('◆ HAMMER', x + 148, y + 34);
     }
-    ctx.textAlign = 'right'; ctx.font = `900 42px ${FONT}`;
-    ctx.fillStyle = 'rgba(0,0,0,0.45)'; ctx.fillText(String(state.score[i]), x + w - 24, y + 54);
-    ctx.fillStyle = '#fff'; ctx.fillText(String(state.score[i]), x + w - 26, y + 52);
+    ctx.textAlign = 'right'; setType(ctx, 800, 40, -0.5);
+    ctx.fillStyle = INK; ctx.fillText(String(state.score[i]), x + w - 28, y + 54);
     for (let s = 0; s < STONES_PER_END; s++) {
-      const px = x + 76 + s * 17, py = y + 66;
-      const pip = ctx.createRadialGradient(px - 2, py - 2, 1, px, py, 7);
-      if (s < state.stonesLeft[i]) { pip.addColorStop(0, team.light); pip.addColorStop(1, team.dark); }
-      else { pip.addColorStop(0, 'rgba(255,255,255,0.22)'); pip.addColorStop(1, 'rgba(255,255,255,0.1)'); }
-      ctx.beginPath(); ctx.arc(px, py, 6, 0, Math.PI * 2); ctx.fillStyle = pip; ctx.fill();
-      ctx.strokeStyle = 'rgba(255,255,255,0.35)'; ctx.lineWidth = 0.8; ctx.stroke();
+      const px = x + 76 + s * 16, py = y + 66;
+      ctx.beginPath(); ctx.arc(px, py, 5, 0, Math.PI * 2);
+      ctx.fillStyle = s < state.stonesLeft[i] ? team.color : 'rgba(255,255,255,0.14)';
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(255,255,255,0.28)'; ctx.lineWidth = 0.8; ctx.stroke();
     }
   });
-  ctx.textAlign = 'center'; ctx.fillStyle = '#dff0ff'; ctx.font = `700 15px ${FONT}`;
-  wrapText(ctx, state.message, x + w / 2, 342, w - 36, 20);
+  ctx.textAlign = 'center'; ctx.fillStyle = INK; setType(ctx, 600, 15, 0);
+  wrapText(ctx, state.message, x + w / 2, 348, w - 40, 21);
   if (state.call) {
-    ctx.fillStyle = '#ffd75e'; ctx.font = `900 16px ${FONT}`;
-    ctx.shadowColor = 'rgba(255,190,40,0.6)'; ctx.shadowBlur = 8;
-    ctx.fillText(state.call, x + w / 2, 398); ctx.shadowBlur = 0;
+    ctx.fillStyle = GOLD; setType(ctx, 700, 12, 1.8);
+    ctx.fillText(state.call, x + w / 2, 402);
   }
-  drawHouseCam(ctx, state, x + 14, 416, w - 28, 196);
+  drawHouseCam(ctx, state, x + 16, 416, w - 32, 196);
 }
 
 function drawHouseCam(ctx, state, x, y, w, h) {
   ctx.save();
   ctx.shadowColor = 'rgba(0,0,0,0.45)'; ctx.shadowBlur = 12; ctx.shadowOffsetY = 4;
   const ice = ctx.createRadialGradient(x + w / 2, y + h / 2, 16, x + w / 2, y + h / 2, w * 0.72);
-  ice.addColorStop(0, '#d8eefc'); ice.addColorStop(0.6, '#a9d2f2'); ice.addColorStop(1, '#7fb2e0');
-  ctx.fillStyle = ice; roundRect(ctx, x, y, w, h, 12); ctx.fill();
+  ice.addColorStop(0, '#dcecf8'); ice.addColorStop(0.6, '#b8d4ec'); ice.addColorStop(1, '#93b9da');
+  ctx.fillStyle = ice; roundRect(ctx, x, y, w, h, 16); ctx.fill();
   ctx.restore();
-  ctx.save(); roundRect(ctx, x, y, w, h, 12); ctx.clip();
+  ctx.save(); roundRect(ctx, x, y, w, h, 16); ctx.clip();
   const rand = seededRandom(99);
   for (let i = 0; i < 900; i++) {
     ctx.fillStyle = `rgba(255,255,255,${0.15 + rand() * 0.4})`;
@@ -534,7 +556,7 @@ function drawHouseCam(ctx, state, x, y, w, h) {
   const map = p => ({ x: cx + (p.x - SHEET.house.x) * scale, y: cy + (p.y - SHEET.house.y) * scale });
   SHEET.house.radii.forEach((r, i) => {
     const paint = ctx.createRadialGradient(cx - r * 0.3, cy - r * 0.35, r * 0.15, cx, cy, r * scale);
-    const cols = [['#2f86e8', '#0f4f9e'], ['#ffffff', '#d9e8f5'], ['#ef4258', '#b01226'], ['#ffffff', '#e3eef8']][i];
+    const cols = [['#2c5ea8', '#173e7a'], ['#ffffff', '#dbe7f2'], ['#c02a3c', '#8e1b2c'], ['#ffffff', '#e6eef6']][i];
     paint.addColorStop(0, cols[0]); paint.addColorStop(1, cols[1]);
     ctx.beginPath(); ctx.arc(cx, cy, r * scale, 0, Math.PI * 2);
     ctx.fillStyle = paint; ctx.fill();
@@ -564,20 +586,19 @@ function drawHouseCam(ctx, state, x, y, w, h) {
     ctx.beginPath(); ctx.moveTo(bx + dx * 16, by); ctx.lineTo(bx, by); ctx.lineTo(bx, by + dy * 16); ctx.stroke();
   }
   ctx.restore();
-  ctx.strokeStyle = 'rgba(150,210,255,0.6)'; ctx.lineWidth = 1.6;
-  roundRect(ctx, x, y, w, h, 12); ctx.stroke();
+  ctx.strokeStyle = 'rgba(255,255,255,0.35)'; ctx.lineWidth = 1;
+  roundRect(ctx, x, y, w, h, 16); ctx.stroke();
   const pill = (text, px, align, color) => {
-    ctx.font = `900 12px ${FONT}`;
-    const tw = ctx.measureText(text).width + 18;
+    setType(ctx, 700, 11, 1);
+    const tw = ctx.measureText(text).width + 20;
     const lx = align === 'left' ? px : px - tw;
-    ctx.fillStyle = 'rgba(8,24,48,0.88)'; roundRect(ctx, lx, y + 8, tw, 21, 10); ctx.fill();
-    ctx.strokeStyle = 'rgba(255,255,255,0.35)'; ctx.lineWidth = 1; ctx.stroke();
+    glassPanel(ctx, lx, y + 8, tw, 22, 11, 0.9);
     ctx.fillStyle = color; ctx.textAlign = 'center';
     ctx.fillText(text, lx + tw / 2, y + 23);
   };
-  pill('● HOUSE CAM', x + 8, 'left', '#ff5d73');
+  pill('● HOUSE CAM', x + 8, 'left', '#f08a97');
   const shot = state.stones.filter(inHouse).sort((a, b) => distanceToButton(a) - distanceToButton(b))[0];
-  if (state.phase === 'endScore' || state.phase === 'matchEnd') pill('SCORING', x + w - 8, 'right', '#ffd75e');
+  if (state.phase === 'endScore' || state.phase === 'matchEnd') pill('SCORING', x + w - 8, 'right', GOLD);
   else if (state.phase === 'slide') pill('SLIDING…', x + w - 8, 'right', '#7fe8c0');
   else if (shot) pill(`SHOT: ${TEAMS[shot.team].name}`, x + w - 8, 'right', TEAMS[shot.team].light);
 }
@@ -595,19 +616,22 @@ export function wrapText(ctx, text, cx, y, maxWidth, lineHeight) {
 }
 
 export function drawButton(ctx, b, active) {
-  ctx.save();
-  ctx.shadowColor = active ? 'rgba(255,190,40,0.55)' : 'rgba(0,0,0,0.45)';
-  ctx.shadowBlur = active ? 14 : 8; ctx.shadowOffsetY = 3;
-  const grad = ctx.createLinearGradient(0, b.y, 0, b.y + b.h);
-  if (active) { grad.addColorStop(0, '#ffe89a'); grad.addColorStop(0.5, '#ffd75e'); grad.addColorStop(1, '#f0b93a'); }
-  else { grad.addColorStop(0, 'rgba(24,58,102,0.96)'); grad.addColorStop(1, 'rgba(8,28,56,0.96)'); }
-  ctx.fillStyle = grad; roundRect(ctx, b.x, b.y, b.w, b.h, 12); ctx.fill();
-  ctx.restore();
-  ctx.strokeStyle = active ? '#fff6d8' : 'rgba(140,200,255,0.65)'; ctx.lineWidth = 1.8;
-  roundRect(ctx, b.x, b.y, b.w, b.h, 12); ctx.stroke();
-  ctx.fillStyle = 'rgba(255,255,255,0.20)';
-  roundRect(ctx, b.x + 3, b.y + 3, b.w - 6, b.h * 0.42, 9); ctx.fill();
-  ctx.fillStyle = active ? '#4a3200' : '#eaf4ff';
-  ctx.font = `900 ${b.fontSize || 16}px ${FONT}`; ctx.textAlign = 'center';
-  ctx.fillText(b.label, b.x + b.w / 2, b.y + b.h / 2 + 6);
+  if (active) {
+    ctx.save();
+    ctx.shadowColor = 'rgba(216,180,90,0.35)'; ctx.shadowBlur = 12; ctx.shadowOffsetY = 3;
+    const grad = ctx.createLinearGradient(0, b.y, 0, b.y + b.h);
+    grad.addColorStop(0, '#e6c877'); grad.addColorStop(1, '#c9a227');
+    ctx.fillStyle = grad; roundRect(ctx, b.x, b.y, b.w, b.h, 14); ctx.fill();
+    ctx.restore();
+    ctx.strokeStyle = 'rgba(255,244,214,0.8)'; ctx.lineWidth = 1;
+    roundRect(ctx, b.x, b.y, b.w, b.h, 14); ctx.stroke();
+    ctx.strokeStyle = 'rgba(255,255,255,0.55)';
+    ctx.beginPath(); ctx.moveTo(b.x + 14, b.y + 0.5); ctx.lineTo(b.x + b.w - 14, b.y + 0.5); ctx.stroke();
+  } else {
+    glassPanel(ctx, b.x, b.y, b.w, b.h, 14, 0.9);
+  }
+  ctx.fillStyle = active ? '#2a1e00' : INK;
+  setType(ctx, active ? 800 : 700, b.fontSize || 15, 0.4);
+  ctx.textAlign = 'center';
+  ctx.fillText(b.label, b.x + b.w / 2, b.y + b.h / 2 + (b.fontSize || 15) * 0.36);
 }

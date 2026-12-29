@@ -15,7 +15,7 @@ function solveShot(target, spin, extraWeight = 0) {
   const weight = Math.min(PHYSICS.maxWeight, weightForDistance(dist) + extraWeight);
   let angle = Math.atan2(target.y - hack.y, target.x - hack.x) - spin * 0.045;
   for (let i = 0; i < 4; i++) {
-    const rest = predictPath(angle, weight, spin, []).rest;
+    const rest = predictPath(angle, weight, spin, [], { freeRun: true }).rest;
     const err = rest.y - target.y;
     if (Math.abs(err) < 1.5) break;
     angle -= Math.atan2(err, Math.max(120, dist));
@@ -56,8 +56,11 @@ export function chooseAiShot(stones, team, stonesLeft, difficulty, rng = Math.ra
   }
   if (level === 'champion' && lead > 0 && mine.length && stonesLeft > 2 &&
       !guards.some(g => g.team === team && Math.abs(g.y - mine[0].y) < STONE_RADIUS * 2)) {
-    // Guard just past the hog line, on the line to our shot rock.
-    const gx = SHEET.hogLineX + 26;
+    // Guard on the line to our shot rock, with real margin past the hog
+    // line: fully across needs centre > hog + R, and Champion weight error
+    // moves the rest ~16px (1 sigma), so hog + 52 keeps burns rare while
+    // staying well short of the house.
+    const gx = SHEET.hogLineX + 52;
     const gy = house.y + (mine[0].y - house.y) * (gx - SHEET.hack.x) / (mine[0].x - SHEET.hack.x);
     offer('Guard', { x: gx, y: gy }, [0.35, -0.35, 0], 9);
   }
@@ -82,6 +85,8 @@ export function chooseAiShot(stones, team, stonesLeft, difficulty, rng = Math.ra
     // Free guard zone: first five shots may not knock an opposing guard out of play.
     if (shotNo <= 5 && oppGuardIdx.some(i => sim.stones[i] && sim.stones[i].out))
       continue; // would knock an opposing guard out of play: foul, skip candidate
+    // A guard that burns on the hog line or slides into the house is not a guard.
+    if (c.call === 'Guard' && (sim.delivered.out || inHouse(sim.delivered))) continue;
     const success = c.call === 'Take-out'
       ? !sim.stones.some(s => s.team !== team && inHouse(s) &&
           Math.hypot(s.x - c.mark.x, s.y - c.mark.y) < 1)

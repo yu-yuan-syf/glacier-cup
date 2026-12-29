@@ -86,17 +86,107 @@ export function collideStones(a, b) {
 
 export function anyMoving(stones) { return stones.some(s => s.moving && !s.out); }
 
-// Out-of-play rules: sidelines, back line, and the hog line for an untouched delivery.
+// ---- one boundary geometry for preview, sliding, rest and labels ----
+// Sidelines: touching one is out. Back line: the whole stone must pass it.
+// Hog line: an untouched delivery counts only once fully across (x - R > hog).
+export function crossedHog(pos) { return pos.x - STONE_RADIUS > SHEET.hogLineX; }
+export function isOutOfBounds(pos) {
+  return pos.y - STONE_RADIUS <= SHEET.sideTop || pos.y + STONE_RADIUS >= SHEET.sideBottom ||
+    pos.x - STONE_RADIUS > SHEET.backLineX || pos.x + STONE_RADIUS < SHEET.left;
+}
+// Dead stones stop dead: no residual speed, no lingering fade ghost.
+export function markOut(stone) {
+  stone.out = true; stone.moving = false;
+  stone.vx = 0; stone.vy = 0; stone.omega = 0; stone.fade = 0;
+  return stone;
+}
+
+// Immediate out-of-play while sliding: the moment a stone touches a sideline
+// or fully passes the back line it is dead — no waiting for it to grind to a
+// stop off-screen. Returns how many were marked.
+export function markEarlyOuts(stones) {
+  let marked = 0;
+  for (const s of stones) {
+    if (s.out || !s.moving) continue;
+    if (isOutOfBounds(s)) { markOut(s); marked++; }
+  }
+  return marked;
+}
+
+// Camera home is the identity transform (centre 480,360 at scale 1). During a
+// slide the camera pushes in gently but is clamped so the hack (x=148) never
+// leaves the frame; in every other phase it eases home and snaps exactly to
+// identity, so aiming always happens on the fixed top-down sheet.
+export const CAM_HOME = { scale: 1, x: 480, y: 360 };
+export function updateCamera(cam, phase, delivered) {
+  if (phase === 'slide' && delivered && delivered.moving) {
+    cam.scale += (1.08 - cam.scale) * 0.03;
+    cam.x += (clip(delivered.x, 460, 560) - cam.x) * 0.04;
+    cam.y += (clip(delivered.y, 320, 400) - cam.y) * 0.04;
+  } else {
+    cam.scale += (CAM_HOME.scale - cam.scale) * 0.12;
+    cam.x += (CAM_HOME.x - cam.x) * 0.12;
+    cam.y += (CAM_HOME.y - cam.y) * 0.12;
+    if (Math.abs(cam.scale - 1) < 0.002 && Math.abs(cam.x - CAM_HOME.x) < 2 &&
+        Math.abs(cam.y - CAM_HOME.y) < 2) {
+      cam.scale = CAM_HOME.scale; cam.x = CAM_HOME.x; cam.y = CAM_HOME.y;
+    }
+  }
+  return cam;
+}
+export function hackScreenX(cam) {
+  return 480 + (SHEET.hack.x - cam.x) * cam.scale;
+}
+
+// Weight label from the predicted resting place (no sweeping), judged with
+// the same boundary functions as settlement: out first, then hog, then
+// house / guard / through. GUARD WEIGHT only shows when the stone really
+// fully crosses the hog line and stops short of the house.
+export function weightLabelFor(rest, hit, weight) {
+  if (hit) return weight >= 340 ? 'TAKE-OUT WEIGHT' : 'HIT WEIGHT';
+  if (isOutOfBounds(rest)) return 'OUT OF PLAY';
+  if (!crossedHog(rest)) return 'HOG RISK — SWEEP!';
+  const d = Math.hypot(rest.x - SHEET.house.x, rest.y - SHEET.house.y);
+  if (d <= SHEET.house.radii[0] + STONE_RADIUS) return 'DRAW WEIGHT';
+  if (rest.x < SHEET.house.x) return 'GUARD WEIGHT';
+  return 'THROUGH THE HOUSE';
+}
+
+// Challenge 3 target zone: a marked patch in front of the house, narrower
+// than the generic guard definition so the drill keeps its difficulty now
+// that the hog line sits at 600. Drawn on the ice during the challenge.
+export const GUARD_ZONE = { xMin: 668, xMax: 698, y: 330, halfH: 26 };
+export function isGuardStop(stone) {
+  return !stone.out && !stone.touched && crossedHog(stone) &&
+    stone.x >= GUARD_ZONE.xMin && stone.x <= GUARD_ZONE.xMax &&
+    Math.abs(stone.y - GUARD_ZONE.y) <= GUARD_ZONE.halfH && !inHouse(stone);
+}
+
+// Broadcast calls, two honest stages. While stones move, a hard hit on a
+// distinct opposing stone is only a HIT (DOUBLE HIT for the second); the
+// TAKE-OUT wording is confirmed at settlement, once out-of-play and any
+// free-guard-zone rollback are settled, from how many opposing stones
+// newly left play on this shot.
+export function impactCall(impact, shooterTeam, struckTeam, priorHardHits) {
+  if (impact <= 80 || shooterTeam === struckTeam) return null;
+  return priorHardHits >= 1 ? 'DOUBLE HIT!' : 'HIT!';
+}
+export function settlementCall(newlyOutOpponents) {
+  if (newlyOutOpponents >= 2) return 'DOUBLE TAKE-OUT!';
+  if (newlyOutOpponents === 1) return 'TAKE-OUT!';
+  return null;
+}
+
+// Out-of-play rules at rest: same boundaries as while sliding, plus the
+// hog line for an untouched delivery that never fully crossed.
 export function applyOutRules(stones, deliveredStone) {
   for (const s of stones) {
     if (s.out || s.moving) continue;
-    if (s.y < SHEET.sideTop - 2 || s.y > SHEET.sideBottom + 2) s.out = true;
-    if (s.x - STONE_RADIUS > SHEET.backLineX) s.out = true;
-    if (s.x + STONE_RADIUS < SHEET.left) s.out = true;
+    if (isOutOfBounds(s)) markOut(s);
   }
   if (deliveredStone && !deliveredStone.out && !deliveredStone.moving &&
-      !deliveredStone.touched && deliveredStone.x + STONE_RADIUS < SHEET.hogLineX) {
-    deliveredStone.out = true; // burned: never crossed the hog line
+      !deliveredStone.touched && !crossedHog(deliveredStone)) {
+    markOut(deliveredStone); // burned: never fully crossed the hog line
     return 'hogged';
   }
   return null;
@@ -110,11 +200,12 @@ export function inHouse(stone) {
   return !stone.out && distanceToButton(stone) <= SHEET.house.radii[0] + STONE_RADIUS;
 }
 
-// A guard: live, outside the house, between the hog line and the tee (GPT module 4,
-// mapped to pixels). Stones knocked back in front of the hog line after contact count too.
+// A guard: live, outside the house, in front of the tee and fully across
+// the hog line. Stones knocked back in front of the hog line after contact
+// still count (free-guard-zone protection follows the stone).
 export function isGuard(stone) {
   return !stone.out && !inHouse(stone) && stone.x < SHEET.house.x &&
-    (stone.x > SHEET.hogLineX || stone.touched);
+    (crossedHog(stone) || stone.touched);
 }
 
 // End scoring: the team holding shot rock scores one per stone closer than the rival's
@@ -132,8 +223,11 @@ export function scoreEnd(stones) {
   return { team: winner, points, shot: live[0] };
 }
 
-// Simulate the delivery line for the aim preview; stops at the first stone it would meet.
-export function predictPath(angle, weight, spin, stones) {
+// Simulate the delivery line for the aim preview; stops at the first stone
+// it would meet and truncates at the same boundaries that judge the real
+// stone. options.freeRun keeps the untruncated glide endpoint the AI
+// reverse-solve needs (its target is in bounds; truncating would skew aim).
+export function predictPath(angle, weight, spin, stones, options = {}) {
   const ghost = makeStone(-1, SHEET.hack.x, SHEET.hack.y);
   launchStone(ghost, angle, weight, spin);
   const points = [{ x: ghost.x, y: ghost.y }];
@@ -144,7 +238,7 @@ export function predictPath(angle, weight, spin, stones) {
     for (const s of stones) {
       if (!s.out && Math.hypot(s.x - ghost.x, s.y - ghost.y) < STONE_RADIUS * 2) { hit = s; break; }
     }
-    if (hit || ghost.y < SHEET.sideTop || ghost.y > SHEET.sideBottom) break;
+    if (hit || (!options.freeRun && isOutOfBounds(ghost))) break;
   }
   points.push({ x: ghost.x, y: ghost.y });
   return { points, rest: { x: ghost.x, y: ghost.y }, hit };
@@ -163,6 +257,7 @@ export function simulateShot(stones, team, angle, weight, spin, sweep = 0) {
     for (let a = 0; a < sim.length; a++)
       for (let b = a + 1; b < sim.length; b++)
         if (collideStones(sim[a], sim[b]) > 0) hits++;
+    markEarlyOuts(sim);
   }
   const hogged = applyOutRules(sim, delivered);
   return { stones: sim, delivered, hits, hogged };
