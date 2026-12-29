@@ -1,6 +1,6 @@
 // Glacier Cup — game flow: title/modes, aiming, delivery, sweeping, AI turns, ends, challenges.
 // Physics, AI and rendering live in their own modules so each can be swapped independently.
-import { VIEW, SHEET, STONE_RADIUS, STONES_PER_END, DEFAULT_ENDS, PHYSICS, TEAMS, DIFFICULTIES } from './config.js';
+import { VIEW, RENDER_SCALE, SHEET, STONE_RADIUS, STONES_PER_END, DEFAULT_ENDS, PHYSICS, TEAMS, DIFFICULTIES } from './config.js';
 import { makeStone, launchStone, stepStone, collideStones, anyMoving, applyOutRules,
          predictPath, scoreEnd, distanceToButton, inHouse, isGuard, stoneSpeed } from './physics.js';
 import { chooseAiShot, describeEnd } from './ai.js';
@@ -9,7 +9,11 @@ import { drawArena, drawSheet, drawStone, drawBrushTrail, drawSweepers, drawAimP
 import { initAudio, setSlideLevel, playClack, playRelease, playSweep, playScore, playWhistle, toggleMute, isMuted } from './audio.js';
 
 const canvas = document.getElementById('game');
+canvas.width = VIEW.width * RENDER_SCALE;
+canvas.height = VIEW.height * RENDER_SCALE;
 const ctx = canvas.getContext('2d');
+ctx.imageSmoothingEnabled = true;
+ctx.imageSmoothingQuality = 'high';
 const FONT = '"Avenir Next", "Segoe UI", system-ui, sans-serif';
 
 // Shot challenges adapted from the GPT "module 5" drills (positions mapped from
@@ -39,7 +43,7 @@ const state = {
   beforeShot: null, shotNo: 1, physAcc: 0,
   message: 'Welcome to the Glacier Cup.', call: '', banner: '', bannerUntil: 0,
   particles: [], brushTrail: [], aiTimer: 0, endTimer: 0, slowMoUntil: 0,
-  challengeIndex: 0, challengeResult: '', cam: { scale: 1, x: 0, y: 0 }, shotScene: null,
+  challengeIndex: 0, challengeResult: '', cam: { scale: 1, x: 0, y: 0 }, shotScene: null, scoringStones: [],
 };
 
 function resetMatch() {
@@ -131,6 +135,9 @@ function finishShot() {
 function finishEnd() {
   const result = scoreEnd(state.stones);
   state.phase = 'endScore'; state.endTimer = performance.now() + 3400;
+  state.scoringStones = result.team === -1 ? [] :
+    state.stones.filter(s => s.team === result.team && inHouse(s) &&
+      distanceToButton(s) < Math.min(...state.stones.filter(o => o.team !== result.team && inHouse(o)).map(distanceToButton), Infinity));
   if (result.team === -1) {
     state.banner = `END ${state.end} — BLANKED`;
     state.message = 'No stones in the house. Hammer stays put.';
@@ -183,10 +190,10 @@ function stepPhysics(dt) {
   if (state.phase === 'slide' && !anyMoving(state.stones)) finishShot();
 }
 function spawnIceSpray(x, y, power) {
-  const n = Math.min(16, 4 + Math.floor(power / 14));
+  const n = Math.min(30, 7 + Math.floor(power / 8));
   for (let i = 0; i < n; i++) {
     const a = Math.random() * Math.PI * 2, v = 30 + Math.random() * power * 0.55;
-    state.particles.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v - 26, r: 1.4 + Math.random() * 2.4, life: 0.55 + Math.random() * 0.4 });
+    state.particles.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v - 26, r: 0.8 + Math.random() * 2.0, life: 0.55 + Math.random() * 0.45 });
   }
 }
 
@@ -194,33 +201,41 @@ function spawnIceSpray(x, y, power) {
 function stageScene(name) {
   state.shotScene = name; state.mode = 'match'; state.end = 3; state.totalEnds = 4;
   state.score = [4, 3]; state.hammerTeam = 0; state.turnTeam = 0;
-  state.stonesLeft = [3, 3]; state.thrown = [5, 5];
+  state.stonesLeft = [3, 3]; state.thrown = [5, 5]; state.scoringStones = [];
+  state.cam = { scale: 1, x: 0, y: 0 };
   const put = (team, x, y, spin = 1) => { const s = makeStone(team, x, y); s.spin = spin; state.stones.push(s); return s; };
   state.stones = [];
-  put(1, 786, 338); put(0, 812, 386); put(1, 838, 330); put(0, 768, 402); put(1, 630, 292);
   state.message = 'End 3 — Gold holds shot rock, hammer with Ruby.';
   if (name === 'cover') {
-    state.phase = 'aim'; state.aimAngle = -0.045; state.weight = 278; state.spin = 1;
-    state.call = 'DRAW TO THE BUTTON';
-    state.brushTrail = Array.from({ length: 60 }, (_, i) => ({ x: 430 + i * 4.4, y: 392 - i * 0.55 + Math.sin(i / 7) * 3 }));
+    put(1, 868, 284); put(0, 826, 420); put(1, 862, 392); put(1, 636, 286);
+    state.phase = 'aim'; state.aimAngle = -0.075; state.weight = 280; state.spin = 1;
+    state.call = 'DRAW FOR TWO';
+    state.message = 'Ruby lies shot with hammer in hand — curl it onto the button.';
+    state.brushTrail = [];
   } else if (name === 'sweep') {
-    state.phase = 'slide'; state.sweeping = true; state.call = 'SWEEP! SWEEP!';
+    put(1, 852, 296); put(0, 826, 420); put(1, 862, 392);
+    state.phase = 'slide'; state.sweeping = true; state.sweepLevel = 1; state.call = 'SWEEP! SWEEP!';
     const s = put(0, 512, 378); s.vx = 235; s.vy = -9; s.moving = true; s.delivered = true; state.delivered = s;
     state.brushTrail = Array.from({ length: 80 }, (_, i) => ({ x: 210 + i * 3.8, y: 398 - i * 0.26 + Math.sin(i / 6) * 2.5 }));
-    for (let i = 0; i < 26; i++) state.particles.push({ x: 540 + Math.random() * 46, y: 356 + Math.random() * 44,
-      vx: 40, vy: -20, r: 1.6 + Math.random() * 2.4, life: 0.9 });
+    for (let i = 0; i < 44; i++) state.particles.push({ x: 540 + Math.random() * 46, y: 356 + Math.random() * 44,
+      vx: 40, vy: -20, r: 1.6 + Math.random() * 2.6, life: 0.9 });
     state.message = 'Sweeping stretches the slide and straightens the curl.';
   } else if (name === 'collision') {
+    put(0, 826, 420); put(1, 862, 392);
     state.phase = 'slide'; state.call = 'TAKE-OUT!';
-    const hit = put(0, 764, 346); hit.vx = 150; hit.vy = 26; hit.moving = true; hit.delivered = true; state.delivered = hit;
-    const gold = state.stones[0]; gold.vx = 190; gold.vy = -64; gold.moving = true;
-    for (let i = 0; i < 34; i++) state.particles.push({ x: 776 + (Math.random() - 0.5) * 60, y: 342 + (Math.random() - 0.5) * 60,
-      vx: 60, vy: -30, r: 2.4 + Math.random() * 3.6, life: 0.95 });
-    state.brushTrail = Array.from({ length: 70 }, (_, i) => ({ x: 420 + i * 4.8, y: 372 - i * 0.36 }));
+    const hit = put(0, 786, 356); hit.vx = 120; hit.vy = 34; hit.moving = true; hit.delivered = true; state.delivered = hit;
+    const gold = put(1, 856, 302); gold.vx = 210; gold.vy = -88; gold.moving = true;
+    state.impact = { x: 812, y: 332, dx: 0.82, dy: -0.57 };
+    for (let i = 0; i < 64; i++) state.particles.push({ x: 812 + (Math.random() - 0.5) * 84, y: 332 + (Math.random() - 0.5) * 84,
+      vx: 70, vy: -36, r: 2.0 + Math.random() * 3.6, life: 0.95 });
+    state.brushTrail = [];
     state.message = 'Granite on granite — the take-out connects!';
   } else if (name === 'score') {
+    const r1 = put(0, 794, 350), r2 = put(0, 824, 388);
+    put(1, 850, 322); put(1, 756, 408); put(1, 636, 292);
     state.phase = 'endScore'; state.banner = 'RUBY SCORES 2'; state.bannerUntil = Infinity;
-    state.cam = { scale: 1.38, x: SHEET.house.x, y: SHEET.house.y };
+    state.score = [6, 3]; state.hammerTeam = 1; state.stonesLeft = [0, 0];
+    state.scoringStones = [r1, r2];
     state.message = 'Ruby counts two. Hammer passes to Gold.';
     state.call = 'END 3 COMPLETE';
   }
@@ -233,14 +248,20 @@ function layoutButtons() {
   const y = 646, h = 52;
   const add = (id, label, x, w, fontSize = 15) => buttons.push({ id, label, x, y, w, h, fontSize });
   if (state.phase === 'title') return;
-  add('spinL', '↺ LEFT CURL', 36, 128); add('spin0', '— STRAIGHT', 172, 128); add('spinR', 'RIGHT CURL ↻', 308, 138);
-  add('wDown', 'WEIGHT −', 462, 104); add('wUp', 'WEIGHT +', 574, 104);
+  const aiming = state.phase === 'aim' && state.turnTeam === 0;
+  if (aiming) {
+    add('spinL', '↺ LEFT CURL', 36, 128); add('spin0', '— STRAIGHT', 172, 128); add('spinR', 'RIGHT CURL ↻', 308, 138);
+    add('wDown', 'WEIGHT −', 462, 104); add('wUp', 'WEIGHT +', 574, 104);
+  }
   if (state.phase === 'slide' && state.delivered && state.delivered.team === 0)
-    add('sweep', '🧹 SWEEP! (hold)', 694, 242, 19);
+    add('sweep', '🧹 SWEEP! (hold)', aiming ? 694 : 36, aiming ? 242 : 420, 19);
   else if (state.phase === 'challengeDone')
-    add('next', state.challengeResult.includes('COMPLETE') && state.challengeIndex < CHALLENGES.length - 1 ? 'NEXT CHALLENGE ▶' : 'RETRY ↻', 694, 242, 18);
-  else if (state.phase === 'matchEnd') add('again', 'PLAY AGAIN ▶', 694, 242, 18);
-  else add('throw', state.turnTeam === 0 && state.phase === 'aim' ? 'THROW STONE ▶' : '···', 694, 242, 19);
+    add('next', state.challengeResult.includes('COMPLETE') && state.challengeIndex < CHALLENGES.length - 1 ? 'NEXT CHALLENGE ▶' : 'RETRY ↻', 36, 420, 18);
+  else if (state.phase === 'endScore')
+    add('nextEnd', state.end >= state.totalEnds ? 'FINAL RESULT ▶' : 'NEXT END ▶', 36, 420, 19);
+  else if (state.phase === 'matchEnd') add('again', 'PLAY AGAIN ▶', 36, 420, 18);
+  else if (aiming) add('throw', 'THROW STONE ▶', 694, 242, 19);
+  else add('wait', state.phase === 'aiWait' ? 'NOVA IS THINKING…' : 'STONE SLIDING…', 36, 420, 17);
   add('help', '? HELP', 958, 86); add('pause', state.paused ? '▶ RESUME' : '❚❚ PAUSE', 1052, 92);
   add('mute', isMuted() ? '🔇' : '🔊', 1152, 56); add('menu', 'MENU', 1216, 48, 13);
 }
@@ -304,6 +325,7 @@ function pressButton(id, down) {
   else if (id === 'pause') state.paused = !state.paused;
   else if (id === 'mute') toggleMute();
   else if (id === 'menu') { state.phase = 'title'; state.cam = { scale: 1, x: 0, y: 0 }; }
+  else if (id === 'nextEnd' && state.phase === 'endScore') { state.cam = { scale: 1, x: 0, y: 0 }; state.bannerUntil = 0; afterEnd(); }
   else if (id === 'again') { state.totalEnds = DEFAULT_ENDS; resetMatch(); }
   else if (id === 'next') {
     if (state.challengeResult.includes('COMPLETE') && state.challengeIndex < CHALLENGES.length - 1)
@@ -369,8 +391,11 @@ function drawTitle(t) {
   ctx.font = `600 17px ${FONT}`; ctx.fillStyle = '#a9cbe9';
   ctx.fillText('Real curl and sweeping physics · hammer advantage · house-cam scoreboard', VIEW.width / 2, 272);
   for (const c of titleCards) {
-    ctx.fillStyle = 'rgba(10,34,64,0.94)';
-    ctx.beginPath(); ctx.roundRect(c.x, c.y, c.w, c.h, 18); ctx.fill();
+    const cardGrad = ctx.createLinearGradient(c.x, c.y, c.x, c.y + c.h);
+    cardGrad.addColorStop(0, 'rgba(24,60,106,0.96)'); cardGrad.addColorStop(1, 'rgba(8,28,56,0.96)');
+    ctx.save(); ctx.shadowColor = 'rgba(0,0,0,0.5)'; ctx.shadowBlur = 18; ctx.shadowOffsetY = 6;
+    ctx.fillStyle = cardGrad;
+    ctx.beginPath(); ctx.roundRect(c.x, c.y, c.w, c.h, 18); ctx.fill(); ctx.restore();
     ctx.strokeStyle = '#ffd75e'; ctx.lineWidth = 2.5; ctx.stroke();
     ctx.fillStyle = '#fff'; ctx.font = `800 25px ${FONT}`;
     wrapText(ctx, c.title, c.x + c.w / 2, c.y + 58, c.w - 30, 30);
@@ -410,6 +435,7 @@ function weightLabel() {
   return w < 235 ? 'GUARD WEIGHT' : w < 292 ? 'DRAW WEIGHT' : w < 355 ? 'HIT WEIGHT' : 'TAKE-OUT WEIGHT';
 }
 function draw(t) {
+  ctx.setTransform(RENDER_SCALE, 0, 0, RENDER_SCALE, 0, 0);
   if (state.phase === 'title') { drawTitle(t); if (state.help) drawHelp(); return; }
   drawArena(ctx, t);
   ctx.save();
@@ -420,13 +446,13 @@ function draw(t) {
   }
   drawSheet(ctx);
   drawBrushTrail(ctx, state.brushTrail, state.particles);
+  const shot = state.stones.filter(inHouse).sort((a, b) => distanceToButton(a) - distanceToButton(b))[0];
+  for (const s of state.stones) drawStone(ctx, s, t, state.phase === 'endScore' ? state.scoringStones.includes(s) : s === shot && state.phase !== 'slide');
   if (state.phase === 'aim' && state.turnTeam === 0) {
     const path = predictPath(state.aimAngle, state.weight, state.spin, state.stones);
-    drawAimPreview(ctx, path, weightLabel());
+    drawAimPreview(ctx, path, weightLabel(), state.spin);
     drawStone(ctx, currentStone(), t, true);
   }
-  const shot = state.stones.filter(inHouse).sort((a, b) => distanceToButton(a) - distanceToButton(b))[0];
-  for (const s of state.stones) drawStone(ctx, s, t, s === shot && state.phase !== 'slide');
   if (state.phase === 'slide' && state.sweeping && state.delivered && state.delivered.team === 0)
     drawSweepers(ctx, state.delivered, t, 0);
   ctx.restore();
@@ -437,25 +463,60 @@ function draw(t) {
       (b.id === 'spinR' && state.spin === 1) || (b.id === 'sweep' && state.sweeping) || b.id === 'throw';
     drawButton(ctx, b, active);
   }
-  // Weight meter above the buttons.
+  // Big weight meter pill above the buttons — core shot info, always readable.
   if (state.phase === 'aim' && state.turnTeam === 0) {
-    const x = 462, w = 216, frac = (state.weight - PHYSICS.minWeight) / (PHYSICS.maxWeight - PHYSICS.minWeight);
-    const grad = ctx.createLinearGradient(x, 0, x + w, 0);
+    const x = 36, y = 596, w = 420, frac = (state.weight - PHYSICS.minWeight) / (PHYSICS.maxWeight - PHYSICS.minWeight);
+    ctx.fillStyle = 'rgba(8,24,48,0.94)';
+    ctx.beginPath(); ctx.roundRect(x, y, w, 42, 14); ctx.fill();
+    ctx.strokeStyle = '#ffd75e'; ctx.lineWidth = 2; ctx.stroke();
+    ctx.fillStyle = '#ffd75e'; ctx.font = `900 17px ${FONT}`; ctx.textAlign = 'left';
+    ctx.fillText(weightLabel(), x + 16, y + 27);
+    const bx = x + 196, bw = w - 212;
+    const grad = ctx.createLinearGradient(bx, 0, bx + bw, 0);
     grad.addColorStop(0, '#37c978'); grad.addColorStop(0.55, '#ffd75e'); grad.addColorStop(1, '#d7263d');
-    ctx.fillStyle = 'rgba(255,255,255,0.18)'; ctx.fillRect(x, 632, w, 9);
-    ctx.fillStyle = grad; ctx.fillRect(x, 632, w * frac, 9);
-    ctx.fillStyle = '#7a1f2b'; ctx.font = `800 12px ${FONT}`; ctx.textAlign = 'center';
-    ctx.fillText(weightLabel(), x + w / 2, 626);
+    ctx.fillStyle = 'rgba(255,255,255,0.2)'; ctx.fillRect(bx, y + 13, bw, 16);
+    ctx.fillStyle = grad; ctx.fillRect(bx, y + 13, bw * frac, 16);
+    ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; ctx.strokeRect(bx, y + 13, bw, 16);
   }
   if (state.phase === 'slide' && state.delivered) {
-    ctx.fillStyle = '#123a6e'; ctx.font = `800 17px ${FONT}`; ctx.textAlign = 'left';
-    ctx.fillText(`Stone speed ${Math.round(stoneSpeed(state.delivered))}`, 44, 616);
+    const kmh = (stoneSpeed(state.delivered) / 28).toFixed(1);
+    ctx.fillStyle = 'rgba(8,24,48,0.94)';
+    ctx.beginPath(); ctx.roundRect(36, 596, 300, 42, 14); ctx.fill();
+    ctx.strokeStyle = '#7fd4ff'; ctx.lineWidth = 2; ctx.stroke();
+    ctx.fillStyle = '#cfe7ff'; ctx.font = `800 18px ${FONT}`; ctx.textAlign = 'left';
+    ctx.fillText(`Stone speed ${kmh} km/h`, 56, 624);
+  }
+  if (state.phase === 'slide' && state.call === 'TAKE-OUT!') {
+    ctx.save();
+    ctx.translate(486, 196); ctx.rotate(-0.04);
+    ctx.fillStyle = 'rgba(143,18,36,0.92)';
+    ctx.beginPath(); ctx.roundRect(-190, -40, 380, 72, 16); ctx.fill();
+    ctx.strokeStyle = '#ffd75e'; ctx.lineWidth = 3; ctx.stroke();
+    ctx.textAlign = 'center'; ctx.fillStyle = '#fff'; ctx.font = `900 46px ${FONT}`;
+    ctx.fillText('TAKE-OUT!', 0, 14);
+    ctx.restore();
+    if (state.impact) { // direction arrow for the struck stone
+      const { x, y, dx, dy } = state.impact;
+      ctx.strokeStyle = '#ff8c00'; ctx.lineWidth = 6; ctx.lineCap = 'round';
+      ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + dx * 92, y + dy * 92); ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(x + dx * 112, y + dy * 112);
+      ctx.lineTo(x + dx * 84 - dy * 15, y + dy * 84 + dx * 15);
+      ctx.lineTo(x + dx * 84 + dy * 15, y + dy * 84 - dx * 15);
+      ctx.closePath(); ctx.fillStyle = '#ff8c00'; ctx.fill();
+    }
   }
   if (state.banner && performance.now() < state.bannerUntil) {
-    ctx.fillStyle = 'rgba(6,20,42,0.72)'; ctx.fillRect(120, 168, 720, 92);
-    ctx.strokeStyle = '#ffd75e'; ctx.lineWidth = 3; ctx.strokeRect(120, 168, 720, 92);
+    const bannerGrad = ctx.createLinearGradient(120, 168, 840, 260);
+    bannerGrad.addColorStop(0, 'rgba(10,34,68,0.88)'); bannerGrad.addColorStop(0.5, 'rgba(20,52,96,0.86)');
+    bannerGrad.addColorStop(1, 'rgba(8,24,50,0.88)');
+    ctx.fillStyle = bannerGrad;
+    ctx.beginPath(); ctx.roundRect(120, 168, 720, 92, 16); ctx.fill();
+    ctx.strokeStyle = '#ffd75e'; ctx.lineWidth = 3;
+    ctx.shadowColor = 'rgba(255,190,40,0.55)'; ctx.shadowBlur = 16; ctx.stroke(); ctx.shadowBlur = 0;
     ctx.textAlign = 'center'; ctx.fillStyle = '#ffd75e'; ctx.font = `900 44px ${FONT}`;
-    ctx.fillText(state.banner, 480, 228);
+    ctx.shadowColor = 'rgba(255,170,0,0.65)'; ctx.shadowBlur = 14;
+    ctx.fillText(state.banner, 480, 228); ctx.shadowBlur = 0;
   }
   if (state.phase === 'challengeDone') {
     ctx.textAlign = 'center'; ctx.fillStyle = '#ffd75e'; ctx.font = `900 40px ${FONT}`;

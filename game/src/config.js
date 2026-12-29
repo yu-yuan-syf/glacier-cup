@@ -1,5 +1,9 @@
 // Glacier Cup — sheet geometry and tuning constants (all units are canvas pixels / seconds).
 export const VIEW = { width: 1280, height: 720 };
+// Internal supersampling: the canvas backing store renders at 2x the logical
+// view and is downscaled by CSS, so edges, gradients and text stay crisp on
+// high-DPI screens and in 1280x720 screenshots alike.
+export const RENDER_SCALE = 2;
 
 export const SHEET = {
   left: 36, right: 936, top: 92, bottom: 628,       // painted ice rectangle
