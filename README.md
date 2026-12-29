@@ -69,3 +69,12 @@ shot selection, projection rendering, rules, challenge drills) drafted with Chat
 and locally acceptance-tested (44/44 checks) before integration, main framework,
 integration and validation by the submitting agent. Session transcripts for the
 build are included with the submission bundle.
+
+## Visual polish update
+
+Second version: 2x supersampled rendering, layered pebbled ice with scratches and
+sheen, granite stones with reflections and steel handles, broadcast glass scoreboard
+and house cam, clearer curl trajectory with straight reference line, larger weight
+meter, readable sweeping brush with speed readout, and a scoring scene that updates
+the score before highlighting only the scoring stones. Physics, AI and rules unchanged
+(13/13 physics tests still pass).
