@@ -251,7 +251,7 @@ function spawnIceSpray(x, y, power) {
 // One story in four frames, all from the same real shot — nothing hand-placed
 // mid-flight. End 4, Ruby down 3:4 (ends 0:2, 3:0, 0:2) with hammer and one
 // stone left; Gold lies two in the house. The last rock
-// (angle -0.018, weight 360, right curl, brief sweep) clears both Gold
+// (angle -0.028, weight 360, right curl, brief sweep) clears both Gold
 // stones and counts two: Ruby wins 5-4. Each scene throws that stone and
 // advances the real 120 Hz physics to an event-defined frame, then freezes.
 function stageScene(name) {
@@ -267,12 +267,12 @@ function stageScene(name) {
   put(0, 760, 430);                      // Ruby counter in the house
   put(1, 700, 452); put(0, 700, 268);    // guards, both fully across the hog line
   if (name === 'aim') {
-    state.phase = 'aim'; state.aimAngle = -0.018; state.weight = 360; state.spin = 1;
+    state.phase = 'aim'; state.aimAngle = -0.028; state.weight = 360; state.spin = 1;
     state.call = 'LAST ROCK · TWO TO WIN';
     state.message = 'Down 3:4 with hammer: clear both Gold stones and count two.';
     return;
   }
-  throwStone(-0.018, 360, 1, 'FINAL ROCK');
+  throwStone(-0.028, 360, 1, 'FINAL ROCK');
   // Advance the real shot; sweeping schedule matches the verified take.
   let t = 0, afterSecondHit = -1;
   const advance = () => {
@@ -596,7 +596,9 @@ function draw(t) {
     ctx.fillStyle = grad; ctx.fillRect(bx, y + 16, bw * frac, 12); ctx.restore();
   }
   if (state.phase === 'slide' && state.delivered) {
-    const kmh = (stoneSpeed(state.delivered) / 28).toFixed(1);
+    // Fastest live stone: after a take-out the delivered rock may be nearly
+    // stopped while the struck stones are still flying.
+    const kmh = (Math.max(...state.stones.filter(s => !s.out).map(stoneSpeed), 0) / 28).toFixed(1);
     glassPanel(ctx, 36, 594, 300, 44, 16, 0.92);
     ctx.fillStyle = SECONDARY; setType(ctx, 600, 12, 1.2); ctx.textAlign = 'left';
     ctx.fillText('STONE SPEED', 56, 622);
