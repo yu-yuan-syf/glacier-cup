@@ -14,12 +14,21 @@ the line.
 ![Cover — sweeping the last rock of end 4, Ruby down 3:4 with hammer, brush trail on the ice, per-end score strip and broadcast scoreboard](screenshots/1-cover.jpg)
 
 The four screenshots tell one last-rock story — the same real shot advanced
-through the physics, not hand-placed frames: sweep the final stone home,
-aim the double take-out at 3:4 down, both Gold stones fly out, and Ruby
-counts two to win the cup 5:4.
+through the physics, not hand-placed frames: sweep the final stone home
+(2 TO WIN), aim the double take-out at 3:4 down, both Gold stones fly out,
+and Ruby counts two to win the cup 5:4, with the real stone trajectories,
+numbered counters and the DOUBLE TAKE-OUT badge on the result frame. It is
+Last Rock position 3, staged through exactly the code a player enters.
 
 ## Modes
 
+- **Last Rock** — three one-stone comeback positions (Bend the line, Raise
+  the guard, The comeback): end 4, hammer in hand, one stone to win. Winning
+  is judged on the real score; a tactical badge (clean draw / raise / double
+  take-out) rewards the harder line — in The comeback, sweeping is what turns
+  a plain win into the double-clear badge. The result frame replays the shot
+  as on-ice trajectories (solid Ruby, dashed Gold, crosses where stones left
+  play, numbered counters), hideable with HIDE PATHS.
 - **Quick Match** — 4 ends, 8 stones per team per end, hammer advantage, blank ends,
   three AI difficulties (Club / Pro / Champion). Skip Nova reads the house and calls
   draws, guards, freezes and take-outs.
@@ -64,6 +73,8 @@ verifies its candidate shots with the same physics before throwing. Collision sl
 - `game/src/render.js` — arena, ice, house, granite stones, brush trail, scoreboard
 - `game/src/audio.js` — WebAudio rink sounds, no audio files
 - `game/src/main.js` — game flow, input, modes, challenges, camera
+- `game/src/lastRock.js` — the three Last Rock positions and outcome/badge reading
+- `game/src/iceReport.js` — broadcast ribbon, trajectory sampling and replay drawing
 
 `main.ts` hands the entry in: it copies `game/` and `screenshots/` to `/output` and
 writes `dossier.json` with the vendored make.fun library. Locally:
@@ -74,7 +85,10 @@ writes `dossier.json` with the vendored make.fun library. Locally:
 Built by a small team under one make.fun account: visual/mode/screenshot spec and
 playtest feedback from a teammate (no code), five technical modules (physics, AI
 shot selection, projection rendering, rules, challenge drills) drafted with ChatGPT
-and locally acceptance-tested (44/44 checks) before integration, main framework,
+and locally acceptance-tested (44/44 checks) before integration; the Last Rock /
+Ice Report modules were likewise drafted with ChatGPT, isolated-acceptance-tested
+(positions / flow / full-match scripts) and merged per-function onto the previous
+version, main framework,
 integration and validation by the submitting agent. Session transcripts for the
 build are included with the submission bundle.
 
@@ -121,3 +135,12 @@ functional layer only. Radii follow one system (8/14/16/20), buttons are
 52px tall on an 8px spacing grid, and banners fade out smoothly. Gameplay,
 physics and the four screenshot frames are unchanged; 35/35 tests and the
 16-check browser run still pass.
+
+Sixth version (Last Rock + Ice Report): three playable one-stone comeback
+positions with win/draw/loss on the real scoreboard and optional tactical
+badges, plus a broadcast ribbon and static on-ice trajectory replay sampled
+from the live physics (no second simulation, no score writes). The four
+screenshots are re-staged through the same position and code path. 41/41
+headless tests (36 previous + 5 new) and a 27-check real-play browser run
+pass with zero console errors; physics, AI, vendor library and the top-down
+sheet are unchanged.
