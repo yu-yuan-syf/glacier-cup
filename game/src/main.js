@@ -9,6 +9,13 @@ import { chooseAiShot, describeEnd } from './ai.js';
 import { drawArena, drawSheet, drawEndStrip, drawStone, drawBrushTrail, drawSweepers, drawAimPreview,
          drawScoreboard, drawButton, wrapText, glassPanel, setType, INK, SECONDARY, MUTED, GOLD } from './render.js';
 import { initAudio, setSlideLevel, playClack, playRelease, playSweep, playScore, playWhistle, toggleMute, isMuted } from './audio.js';
+import { FINALS, createFinal, readFinal } from './lastRock.js';
+import { startTrace, sampleTrace, drawTracks, markCounters, drawFinalRibbon } from './iceReport.js';
+
+// v6 upgrade switches (GPT modules, merged per-function onto v5.1):
+// LAST_ROCK = three one-stone comeback positions; ICE_REPORT = broadcast
+// ribbon + real-trajectory replay. Independent so either can roll back.
+const LAST_ROCK = true, ICE_REPORT = true;
 
 const canvas = document.getElementById('game');
 canvas.width = VIEW.width * RENDER_SCALE;
@@ -48,6 +55,7 @@ const state = {
   endScores: [], impactFx: null, hardHits: new Set(), aimLabel: 'DRAW WEIGHT',
   sweepPointerId: null, sweepKey: false, outBeforeShot: new Set(),
   aimLocked: false, noticeUntil: 0,
+  finalInfo: null, tape: null, showTracks: false,
 };
 
 // Sweeping has two independent sources (pointer hold, SPACE key); releasing
@@ -57,7 +65,40 @@ function clearSweep() {
   state.sweepPointerId = null; state.sweepKey = false; state.sweeping = false; state.sweepLevel = 0;
 }
 
+function exitFinal() {
+  if (state.finalInfo) {
+    state.endTimer = 0; state.physAcc = 0; state.slowMoUntil = 0;
+    state.aimAngle = 0; state.weight = 272; state.spin = 1;
+    state.impactFx = null;
+  }
+  state.finalInfo = null; state.tape = null; state.showTracks = false;
+  state.shotScene = null; state.aimLocked = false; state.noticeUntil = 0;
+}
+function openFinal(index) {
+  clearSweep(); drag = null; setSlideLevel(0, false);
+  Object.assign(state, createFinal(index), { tape: null, showTracks: false });
+  state.aimLocked = false; state.noticeUntil = 0; state.paused = false; state.help = false;
+}
+function closeFinal() {
+  // finishEnd has already advanced the real scoreboard. Never score it again.
+  // The hog rule may remove a stationary stone only at settlement, so the
+  // trace gets one forced final sample before the outcome is read.
+  if (state.tape) sampleTrace(state.tape, state.stones, true);
+  const info = state.finalInfo;
+  info.outcome = readFinal(state);
+  const o = info.outcome;
+  state.endTimer = Infinity; // result stays until RETRY / NEXT / MENU
+  state.impactFx = null; state.particles = []; state.brushTrail = [];
+  state.showTracks = ICE_REPORT; state.cam = { ...CAM_HOME };
+  state.banner = o.headline; state.bannerUntil = Infinity;
+  const [a, b] = o.points;
+  const result = a ? 'Ruby scores ' + a + '.' : b ? 'Gold scores ' + b + '.' : 'Blank end.';
+  state.message = result + (o.win ? (o.badge ? ' Bonus earned!' : ' Try for the bonus.') :
+    (o.draw ? ' A tie. Try for the win.' : ' Try the position again.'));
+  state.call = o.badge || (o.win ? 'POSITION WON' : o.draw ? 'DRAW' : 'TRY AGAIN');
+}
 function resetMatch() {
+  exitFinal();
   state.mode = 'match'; state.end = 1; state.score = [0, 0]; state.hammerTeam = 0; state.endScores = [];
   state.banner = ''; state.bannerUntil = 0; state.impactFx = null; clearSweep();
   state.aimLocked = false; state.noticeUntil = 0; state.paused = false;
@@ -74,6 +115,7 @@ function startEnd() {
   maybeAiTurn();
 }
 function startChallenge(index) {
+  exitFinal();
   state.mode = 'challenge'; state.challengeIndex = index; state.challengeResult = '';
   const level = CHALLENGES[index];
   state.stones = level.stones.map(([team, x, y]) => makeStone(team, x, y));
@@ -99,6 +141,7 @@ function throwStone(angle, weight, spin, callLabel) {
   launchStone(stone, angle, weight, spin);
   state.stones.push(stone);
   state.delivered = stone;
+  if (ICE_REPORT && state.finalInfo) state.tape = startTrace(state.stones);
   state.thrown[state.turnTeam]++;
   state.stonesLeft[state.turnTeam]--;
   state.brushTrail = [];
@@ -189,6 +232,7 @@ function finishEnd() {
     playScore(result.points);
   }
   state.bannerUntil = performance.now() + 3400;
+  if (state.finalInfo) closeFinal();
 }
 function afterEnd() {
   if (state.end >= state.totalEnds) {
@@ -235,6 +279,7 @@ function stepPhysics(dt) {
       }
     }
   markEarlyOuts(state.stones); // fully past back/side line = dead now, no 7s wait
+  if (state.tape) sampleTrace(state.tape, state.stones);
   if (delivered && delivered.moving) {
     setSlideLevel(stoneSpeed(delivered), state.sweeping);
     if (state.sweepLevel > 0.2 && delivered.team === 0) {
@@ -264,6 +309,13 @@ function spawnIceSpray(x, y, power) {
 // stones and counts two: Ruby wins 5-4. Each scene throws that stone and
 // advances the real 120 Hz physics to an event-defined frame, then freezes.
 function stageScene(name) {
+  // Both entry routes use the same starting board and scoring code: the
+  // screenshots stage Last Rock position 3 exactly as a player enters it.
+  if (LAST_ROCK && ICE_REPORT) {
+    openFinal(2); state.shotScene = name;
+    state.aimAngle = -0.028; state.weight = 360; state.spin = 1;
+    if (name === 'aim') return;
+  } else {
   state.shotScene = name; state.mode = 'match'; state.end = 4; state.totalEnds = 4;
   state.score = [3, 4]; state.hammerTeam = 0; state.turnTeam = 0;
   state.stonesLeft = [1, 0]; state.thrown = [7, 8]; state.scoringStones = [];
@@ -280,6 +332,7 @@ function stageScene(name) {
     state.call = 'LAST ROCK · TWO TO WIN';
     state.message = 'Down 3:4 with hammer: clear both Gold stones and count two.';
     return;
+  }
   }
   throwStone(-0.028, 360, 1, 'FINAL ROCK');
   // Advance the real shot; sweeping schedule matches the verified take.
@@ -302,10 +355,13 @@ function stageScene(name) {
       else if (afterSecondHit >= 0 && ++afterSecondHit >= 23) break;
     }
     if (state.impactFx) state.impactFx.until = Infinity; // frozen frame keeps its banner
+    if (state.finalInfo && state.hardHits.size < 2)
+      throw new Error('Capture stopped: second impact missing');
     state.call = 'DOUBLE HIT!';
     state.message = 'Granite on granite — both Gold stones are flying out!';
   } else if (name === 'score') {
     while (state.phase === 'slide' && t < 2400) advance();
+    if (state.finalInfo) return; // closeFinal already dressed the result
     // finishShot -> finishEnd has settled it for real: score 5:4, end
     // record [2,0] appended, scoring stones highlighted. Clear the
     // collision dressing; the final banner names the result.
@@ -324,6 +380,15 @@ function layoutButtons() {
   const y = 646, h = 52;
   const add = (id, label, x, w, fontSize = 15) => buttons.push({ id, label, x, y, w, h, fontSize });
   if (state.phase === 'title') return;
+  if (state.finalInfo?.outcome) {
+    add('finalRetry', 'RETRY', 36, 196, 16);
+    if (ICE_REPORT) add('paths', state.showTracks ? 'HIDE PATHS' : 'SHOW PATHS', 244, 210, 16);
+    const next = state.finalInfo.index < FINALS.length - 1;
+    add('finalNext', next ? 'NEXT POSITION ▶' : 'BACK TO MENU', 474, 300, 16);
+    add('help', '? HELP', 958, 86); add('pause', state.paused ? '▶ RESUME' : '❚❚ PAUSE', 1052, 92);
+    add('mute', isMuted() ? 'MUTED' : 'SOUND', 1152, 56, 11); add('menu', 'MENU', 1216, 48, 11);
+    return;
+  }
   const aiming = state.phase === 'aim' && state.turnTeam === 0;
   if (aiming) {
     add('spinL', '↺ LEFT CURL', 36, 128); add('spin0', '— STRAIGHT', 172, 128); add('spinR', 'RIGHT CURL ↻', 308, 138);
@@ -417,7 +482,14 @@ canvas.addEventListener('wheel', e => {
 function clampWeight(w) { return Math.max(PHYSICS.minWeight, Math.min(PHYSICS.maxWeight, w)); }
 
 function pressButton(id, down) {
-  if (id === 'spinL') state.spin = -1;
+  if (id === 'finalRetry') openFinal(state.finalInfo.index);
+  else if (id === 'paths') state.showTracks = !state.showTracks;
+  else if (id === 'finalNext') {
+    const i = state.finalInfo.index + 1;
+    if (i < FINALS.length) openFinal(i);
+    else pressButton('menu', true);
+  }
+  else if (id === 'spinL') state.spin = -1;
   else if (id === 'spin0') state.spin = 0;
   else if (id === 'spinR') state.spin = 1;
   else if (id === 'wDown') state.weight = clampWeight(state.weight - 9);
@@ -429,6 +501,7 @@ function pressButton(id, down) {
   else if (id === 'pause') state.paused = !state.paused;
   else if (id === 'mute') toggleMute();
   else if (id === 'menu') {
+    exitFinal(); setSlideLevel(0, false);
     state.phase = 'title'; state.cam = { ...CAM_HOME };
     state.banner = ''; state.bannerUntil = 0; state.paused = false; state.help = false; clearSweep();
   }
@@ -445,8 +518,15 @@ const titleCards = [
   { id: 'challenge', x: 490, y: 430, w: 300, h: 150, title: 'SHOT CHALLENGES', sub: '5 famous curling shots' },
   { id: 'tutorial', x: 830, y: 430, w: 300, h: 150, title: '30-SECOND TUTORIAL', sub: 'Aim · weight · sweep' },
 ];
+const finalCards = FINALS.map((level, i) => ({
+  id: i, label: (i + 1) + '   ' + level.name.toUpperCase(), x: 150 + i * 340, y: 346, w: 300, h: 56
+}));
 function titleClick(p) {
   state.paused = false; // belt and braces: the menu never carries a pause in
+  if (LAST_ROCK) {
+    const choice = finalCards.find(b => p.x >= b.x && p.x <= b.x + b.w && p.y >= b.y && p.y <= b.y + b.h);
+    if (choice) { openFinal(choice.id); return; }
+  }
   for (const c of titleCards) {
     if (p.x >= c.x && p.x <= c.x + c.w && p.y >= c.y && p.y <= c.y + c.h) {
       if (c.id === 'match') { state.totalEnds = DEFAULT_ENDS; resetMatch(); }
@@ -463,6 +543,8 @@ function titleClick(p) {
 window.addEventListener('keydown', e => {
   initAudio();
   const k = e.key.toLowerCase();
+  if (state.finalInfo?.outcome && !state.paused && !state.help &&
+      !['m', 'escape', 'p', 'h', '?'].includes(k)) return;
   // Pause/help intercept game input (no throwing a stone from under them).
   if (state.paused && !['p', 'escape', 'm'].includes(k)) return;
   if (state.help && !['h', '?', 'escape', 'm'].includes(k)) return;
@@ -506,6 +588,11 @@ function drawTitle(t) {
   ctx.fillText('Championship curling — draw, guard, freeze and take out Skip Nova', VIEW.width / 2, 248);
   setType(ctx, 600, 13, 0.6); ctx.fillStyle = MUTED;
   ctx.fillText('Real curl and sweeping physics · hammer advantage · house-cam scoreboard', VIEW.width / 2, 278);
+  if (LAST_ROCK) {
+    setType(ctx, 700, 16, 1.6); ctx.fillStyle = GOLD;
+    ctx.fillText('LAST ROCK   /   ONE STONE TO WIN', 640, 322);
+    for (const card of finalCards) drawButton(ctx, card, false);
+  }
   for (const c of titleCards) {
     glassPanel(ctx, c.x, c.y, c.w, c.h, 20, 0.92);
     ctx.fillStyle = INK; setType(ctx, 700, 20, 0.8);
@@ -570,8 +657,10 @@ function draw(t) {
     ctx.restore();
   }
   drawBrushTrail(ctx, state.brushTrail, state.particles);
+  if (state.showTracks) drawTracks(ctx, state.tape);
   const shot = state.stones.filter(inHouse).sort((a, b) => distanceToButton(a) - distanceToButton(b))[0];
   for (const s of state.stones) drawStone(ctx, s, t, state.phase === 'endScore' ? state.scoringStones.includes(s) : s === shot && state.phase !== 'slide');
+  if (state.showTracks) markCounters(ctx, state);
   if (state.phase === 'aim' && state.turnTeam === 0) {
     const path = predictPath(state.aimAngle, state.weight, state.spin, state.stones);
     state.aimLabel = weightLabel(path);
@@ -646,7 +735,8 @@ function draw(t) {
     ctx.fillText(state.impactFx.label, 0, 13);
     ctx.restore();
   }
-  if (state.banner && performance.now() < state.bannerUntil) {
+  if (ICE_REPORT && state.finalInfo) drawFinalRibbon(ctx, state);
+  else if (state.banner && performance.now() < state.bannerUntil) {
     ctx.save();
     ctx.globalAlpha = Math.min(1, (state.bannerUntil - performance.now()) / 350);
     glassPanel(ctx, 120, 168, 720, 88, 20, 0.9);
@@ -706,5 +796,5 @@ function frame(now) {
 }
 const shotParam = new URLSearchParams(location.search).get('shot');
 if (shotParam) stageScene(shotParam);
-window.__glacier = { state, scoreEnd, predictPath, startChallenge, resetMatch, CHALLENGES, throwStone, stageScene };
+window.__glacier = { state, scoreEnd, predictPath, startChallenge, resetMatch, CHALLENGES, throwStone, stageScene, openFinal, FINALS };
 requestAnimationFrame(frame);
