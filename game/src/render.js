@@ -449,14 +449,35 @@ export function drawAimPreview(ctx, path, weightLabel, spin = 0) {
   ctx.save();
   const pts = path.points, rest = path.rest;
   if (pts.length > 1) {
+    // Straight launch line as reference: the gap between it and the dotted
+    // path is the curl, growing as the stone slows.
+    const head = Math.atan2(pts[1].y - pts[0].y, pts[1].x - pts[0].x);
+    const reach = Math.hypot(rest.x - pts[0].x, rest.y - pts[0].y);
     ctx.setLineDash([2, 9]); ctx.lineCap = 'round';
-    ctx.beginPath(); ctx.moveTo(pts[0].x, pts[0].y); ctx.lineTo(rest.x, rest.y);
-    ctx.strokeStyle = 'rgba(255,255,255,0.75)'; ctx.lineWidth = 3; ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(pts[0].x, pts[0].y);
+    ctx.lineTo(pts[0].x + Math.cos(head) * reach, pts[0].y + Math.sin(head) * reach);
+    ctx.strokeStyle = 'rgba(217,124,30,0.85)'; ctx.lineWidth = 2.5; ctx.stroke();
     ctx.setLineDash([]);
     ctx.beginPath();
     pts.forEach((p, i) => i === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y));
-    ctx.strokeStyle = 'rgba(255,255,255,0.88)'; ctx.lineWidth = 7;
-    ctx.shadowColor = 'rgba(255,255,255,0.65)'; ctx.shadowBlur = 8; ctx.stroke(); ctx.shadowBlur = 0;
+    ctx.strokeStyle = 'rgba(255,255,255,0.55)'; ctx.lineWidth = 3;
+    ctx.shadowColor = 'rgba(255,255,255,0.65)'; ctx.shadowBlur = 6; ctx.stroke(); ctx.shadowBlur = 0;
+    // Curved arrow in the bend direction, so the curl reads at a glance
+    // even when the take-out line itself only drifts a few pixels.
+    if (spin !== 0 && pts.length > 8) {
+      const a = pts[Math.floor(pts.length * 0.55)], b = pts[Math.floor(pts.length * 0.9)];
+      const dir = spin > 0 ? 1 : -1;
+      ctx.strokeStyle = '#d97c1e'; ctx.lineWidth = 3.5; ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(a.x, a.y + dir * 26);
+      ctx.quadraticCurveTo((a.x + b.x) / 2, (a.y + b.y) / 2 + dir * 44, b.x, b.y + dir * 30);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(b.x + 14, b.y + dir * 26);
+      ctx.lineTo(b.x - 4, b.y + dir * 18);
+      ctx.lineTo(b.x - 2, b.y + dir * 40);
+      ctx.closePath(); ctx.fillStyle = '#d97c1e'; ctx.fill();
+    }
     ctx.setLineDash([1, 17]); ctx.lineCap = 'round';
     ctx.beginPath();
     pts.forEach((p, i) => i === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y));
@@ -600,6 +621,9 @@ function drawHouseCam(ctx, state, x, y, w, h) {
   const shot = state.stones.filter(inHouse).sort((a, b) => distanceToButton(a) - distanceToButton(b))[0];
   if (state.phase === 'endScore' || state.phase === 'matchEnd') pill('SCORING', x + w - 8, 'right', GOLD);
   else if (state.phase === 'slide') pill('SLIDING…', x + w - 8, 'right', '#7fe8c0');
+  // While aiming, name the team about to deliver — not the stone currently
+  // lying shot, which is usually the opponent's.
+  else if (state.phase === 'aim') pill(`SHOT: ${TEAMS[state.turnTeam].name}`, x + w - 8, 'right', TEAMS[state.turnTeam].light);
   else if (shot) pill(`SHOT: ${TEAMS[shot.team].name}`, x + w - 8, 'right', TEAMS[shot.team].light);
 }
 

@@ -22,9 +22,11 @@ export const PHYSICS = {
   friction: 58,          // px/s^2 of ice deceleration at full pebble
   // GPT module 1 curl model, calibrated to this sheet's pixel scale:
   // curvature k(v) = curlK * spin * (1 - 0.55*sweep) * exp(-v^2 / (2*friction*curlL)),
-  // so the line bends more as the stone slows. Full spin at draw weight bends ~29px.
-  curlK: 0.001,          // curvature scale, rad/px
-  curlL: 180,            // curl length scale, px
+  // so the line bends more as the stone slows. Full spin at draw weight bends ~40px;
+  // the longer length scale keeps a visible bend even at take-out weight (~12px
+  // off the straight line before contact) instead of curling only at a crawl.
+  curlK: 0.0008,         // curvature scale, rad/px
+  curlL: 340,            // curl length scale, px
   restitution: 0.94,     // stone-on-stone bounciness (GPT module 1)
   stopSpeed: 3,          // below this a stone is at rest
   sweepFrictionCut: 0.12,// full sweeping cuts friction by this fraction
