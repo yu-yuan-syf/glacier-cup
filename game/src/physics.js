@@ -155,7 +155,10 @@ export function weightLabelFor(rest, hit, weight) {
 // Challenge 3 target zone: a marked patch in front of the house, narrower
 // than the generic guard definition so the drill keeps its difficulty now
 // that the hog line sits at 600. Drawn on the ice during the challenge.
-export const GUARD_ZONE = { xMin: 668, xMax: 698, y: 330, halfH: 26 };
+// Shifted left (652-682) so every marked point is a real guard stop: the
+// old 668-698 patch overlapped the house, and a third of its area looked
+// in-zone yet failed isGuardStop's !inHouse condition.
+export const GUARD_ZONE = { xMin: 652, xMax: 682, y: 330, halfH: 26 };
 export function isGuardStop(stone) {
   return !stone.out && !stone.touched && crossedHog(stone) &&
     stone.x >= GUARD_ZONE.xMin && stone.x <= GUARD_ZONE.xMax &&
