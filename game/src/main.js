@@ -9,6 +9,8 @@ import { chooseAiShot, describeEnd } from './ai.js';
 import { drawArena, drawSheet, drawEndStrip, drawStone, drawBrushTrail, drawSweepers, drawAimPreview,
          drawScoreboard, drawButton, wrapText, glassPanel, setType, INK, SECONDARY, MUTED, GOLD } from './render.js';
 import { initAudio, setSlideLevel, playClack, playRelease, playSweep, playScore, playWhistle, toggleMute, isMuted } from './audio.js';
+import { compareSweep, recallLine } from './sweepLab.js';
+import { drawCrew } from './crew.js';
 import { FINALS, createFinal, readFinal } from './lastRock.js';
 import { startTrace, sampleTrace, drawTracks, markCounters, drawFinalRibbon } from './iceReport.js';
 
@@ -86,6 +88,7 @@ function closeFinal() {
   if (state.tape) sampleTrace(state.tape, state.stones, true);
   const info = state.finalInfo;
   info.outcome = readFinal(state);
+  info.comparison = compareSweep(state);
   const o = info.outcome;
   state.endTimer = Infinity; // result stays until RETRY / NEXT / MENU
   state.impactFx = null; state.particles = []; state.brushTrail = [];
@@ -139,6 +142,7 @@ function throwStone(angle, weight, spin, callLabel) {
   clearSweep();
   const stone = currentStone();
   launchStone(stone, angle, weight, spin);
+  if (state.finalInfo) state.finalInfo.release = {angle, weight, spin};
   state.stones.push(stone);
   state.delivered = stone;
   if (ICE_REPORT && state.finalInfo) state.tape = startTrace(state.stones);
@@ -247,7 +251,11 @@ function afterEnd() {
 }
 
 function stepPhysics(dt) {
+  // Integrate the brush on the same 120 Hz clock as the stone, also in captures.
+  if (state.sweeping) state.sweepLevel = Math.min(1, state.sweepLevel + dt * 2.6);
+  else state.sweepLevel *= Math.exp(-dt / 0.28);
   const delivered = state.delivered;
+  if (state.finalInfo && delivered?.moving && state.sweepLevel > 0) state.finalInfo.swept = true;
   for (const s of state.stones) {
     const sweeping = s === delivered && s.team === 0 ? state.sweepLevel : 0;
     stepStone(s, dt, sweeping);
@@ -339,8 +347,6 @@ function stageScene(name) {
   let t = 0, afterSecondHit = -1;
   const advance = () => {
     state.sweeping = t >= 20 && t < 150;
-    if (state.sweeping) state.sweepLevel = Math.min(1, state.sweepLevel + 2.6 / 120);
-    else state.sweepLevel *= Math.exp(-1 / (120 * 0.28));
     stepPhysics(1 / 120);
     t++;
   };
@@ -384,7 +390,8 @@ function layoutButtons() {
     add('finalRetry', 'RETRY', 36, 196, 16);
     if (ICE_REPORT) add('paths', state.showTracks ? 'HIDE PATHS' : 'SHOW PATHS', 244, 210, 16);
     const next = state.finalInfo.index < FINALS.length - 1;
-    add('finalNext', next ? 'NEXT POSITION ▶' : 'BACK TO MENU', 474, 300, 16);
+    add('finalNext', next ? 'NEXT POSITION ▶' : 'BACK TO MENU', 466, 232, 16);
+    if (state.finalInfo.release) add('recall', 'SAME LINE', 710, 226, 16);
     add('help', '? HELP', 958, 86); add('pause', state.paused ? '▶ RESUME' : '❚❚ PAUSE', 1052, 92);
     add('mute', isMuted() ? 'MUTED' : 'SOUND', 1152, 56, 11); add('menu', 'MENU', 1216, 48, 11);
     return;
@@ -482,7 +489,8 @@ canvas.addEventListener('wheel', e => {
 function clampWeight(w) { return Math.max(PHYSICS.minWeight, Math.min(PHYSICS.maxWeight, w)); }
 
 function pressButton(id, down) {
-  if (id === 'finalRetry') openFinal(state.finalInfo.index);
+  if (id === 'recall') recallLine(state, openFinal);
+  else if (id === 'finalRetry') openFinal(state.finalInfo.index);
   else if (id === 'paths') state.showTracks = !state.showTracks;
   else if (id === 'finalNext') {
     const i = state.finalInfo.index + 1;
@@ -668,7 +676,7 @@ function draw(t) {
     drawStone(ctx, currentStone(), t, true);
   }
   if (state.phase === 'slide' && state.sweeping && state.delivered && state.delivered.team === 0)
-    drawSweepers(ctx, state.delivered, t, 0);
+    if (!drawCrew(ctx, state, t)) drawSweepers(ctx, state.delivered, t, 0);
   // Flight arrows live in sheet coordinates, so they are drawn inside the
   // camera transform (the banner text stays in screen space below).
   if (state.impactFx && performance.now() < state.impactFx.until) {
@@ -688,7 +696,7 @@ function draw(t) {
   layoutButtons();
   for (const b of buttons) {
     const active = (b.id === 'spinL' && state.spin === -1) || (b.id === 'spin0' && state.spin === 0) ||
-      (b.id === 'spinR' && state.spin === 1) || (b.id === 'sweep' && state.sweeping) || b.id === 'throw';
+      (b.id === 'spinR' && state.spin === 1) || (b.id === 'sweep' && state.sweeping) || b.id === 'throw' || b.id === 'recall';
     drawButton(ctx, b, active);
   }
   // Big weight meter pill above the buttons — core shot info, always readable.
@@ -774,13 +782,14 @@ function frame(now) {
   if (!state.paused && !state.help && !state.shotScene) {
     const dt = rawDt * (now < state.slowMoUntil ? 0.35 : 1);
     if (state.phase === 'slide') {
-      // Brush intensity builds while held and decays when released (GPT brush model).
-      if (state.sweeping) state.sweepLevel = Math.min(1, state.sweepLevel + dt * 2.6);
-      else state.sweepLevel *= Math.exp(-dt / 0.28);
       state.physAcc += dt;
       let steps = 0;
-      while (state.physAcc >= 1 / 120 && steps < 30) { stepPhysics(1 / 120); state.physAcc -= 1 / 120; steps++; }
-      if (steps >= 30) state.physAcc = 0;
+      while (state.phase === 'slide' && state.physAcc + 1e-10 >= 1 / 120 && steps < 30) {
+        stepPhysics(1 / 120);
+        state.physAcc = Math.max(0, state.physAcc - 1 / 120);
+        steps++;
+      }
+      if (steps >= 30 || state.phase !== 'slide') state.physAcc = 0;
       updateCamera(state.cam, state.phase, state.delivered);
     } else if (state.phase === 'aiWait' && now >= state.aiTimer) {
       const shot = chooseAiShot(state.stones, 1, state.stonesLeft[1], DIFFICULTIES[state.difficulty],

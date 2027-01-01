@@ -1,3 +1,4 @@
+import {drawComparison} from './sweepLab.js';
 // Glacier Cup — all drawing: arena, ice sheet, house, stones, brush trail, scoreboard.
 // Top-down sheet kept (judge criterion 1). Visual pass: 2x supersampled canvas,
 // multi-layer baked ice (pebble strata, slide scratches, hairline cracks, gloss
@@ -551,11 +552,15 @@ export function drawScoreboard(ctx, state) {
       ctx.strokeStyle = 'rgba(255,255,255,0.28)'; ctx.lineWidth = 0.8; ctx.stroke();
     }
   });
-  ctx.textAlign = 'center'; ctx.fillStyle = INK; setType(ctx, 600, 15, 0);
-  wrapText(ctx, state.message, x + w / 2, 348, w - 40, 21);
-  if (state.call) {
-    ctx.fillStyle = GOLD; setType(ctx, 700, 12, 1.8);
-    ctx.fillText(state.call, x + w / 2, 402);
+  if (state.finalInfo?.comparison) {
+    drawComparison(ctx, state.finalInfo.comparison, setType, x, w);
+  } else {
+    ctx.textAlign = 'center'; ctx.fillStyle = INK; setType(ctx, 600, 15, 0);
+    wrapText(ctx, state.message, x + w / 2, 348, w - 40, 21);
+    if (state.call) {
+      ctx.fillStyle = GOLD; setType(ctx, 700, 12, 1.8);
+      ctx.fillText(state.call, x + w / 2, 402);
+    }
   }
   drawHouseCam(ctx, state, x + 16, 416, w - 32, 196);
 }
