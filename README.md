@@ -28,7 +28,12 @@ Last Rock position 3, staged through exactly the code a player enters.
   take-out) rewards the harder line — in The comeback, sweeping is what turns
   a plain win into the double-clear badge. The result frame replays the shot
   as on-ice trajectories (solid Ruby, dashed Gold, crosses where stones left
-  play, numbered counters), hideable with HIDE PATHS.
+  play, numbered counters), hideable with HIDE PATHS. SAME LINE rethrows the
+  identical launch so only sweeping changes, beside a NO SWEEP SIM readout of
+  the same launch unswept; sweeping itself is stepped on the 120 Hz physics
+  clock, so refresh rate cannot change the result. Two top-down sweepers work
+  the brush in front of a sliding stone, falling back to the simple brush near
+  stones, lines and the house.
 - **Quick Match** — 4 ends, 8 stones per team per end, hammer advantage, blank ends,
   three AI difficulties (Club / Pro / Champion). Skip Nova reads the house and calls
   draws, guards, freezes and take-outs.
@@ -75,6 +80,8 @@ verifies its candidate shots with the same physics before throwing. Collision sl
 - `game/src/main.js` — game flow, input, modes, challenges, camera
 - `game/src/lastRock.js` — the three Last Rock positions and outcome/badge reading
 - `game/src/iceReport.js` — broadcast ribbon, trajectory sampling and replay drawing
+- `game/src/sweepLab.js` — same-line rethrow and no-sweep comparison
+- `game/src/crew.js` — top-down two-sweeper crew drawing with brush fallback
 
 `main.ts` hands the entry in: it copies `game/` and `screenshots/` to `/output` and
 writes `dossier.json` with the vendored make.fun library. Locally:
@@ -144,3 +151,11 @@ screenshots are re-staged through the same position and code path. 41/41
 headless tests (36 previous + 5 new) and a 27-check real-play browser run
 pass with zero console errors; physics, AI, vendor library and the top-down
 sheet are unchanged.
+
+Seventh version (sweep clock + same line + crew): sweeping strength moved onto
+the 120 Hz physics step (648 launch/sweep combinations now agree across
+30/60/120 Hz, was 10 disagreeing), SAME LINE rethrows the exact launch with a
+NO SWEEP SIM comparison, and two animated sweepers replace the abstract brush
+where space allows. Screenshots 1 and 4 re-staged, 2 and 3 unchanged. 41/41
+headless tests, the four ChatGPT acceptance scripts and a 27-check browser run
+pass with zero console errors.
