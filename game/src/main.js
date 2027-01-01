@@ -47,6 +47,7 @@ const state = {
   challengeIndex: 0, challengeResult: '', cam: { ...CAM_HOME }, shotScene: null, scoringStones: [],
   endScores: [], impactFx: null, hardHits: new Set(), aimLabel: 'DRAW WEIGHT',
   sweepPointerId: null, sweepKey: false, outBeforeShot: new Set(),
+  aimLocked: false, noticeUntil: 0,
 };
 
 // Sweeping has two independent sources (pointer hold, SPACE key); releasing
@@ -59,6 +60,7 @@ function clearSweep() {
 function resetMatch() {
   state.mode = 'match'; state.end = 1; state.score = [0, 0]; state.hammerTeam = 0; state.endScores = [];
   state.banner = ''; state.bannerUntil = 0; state.impactFx = null; clearSweep();
+  state.aimLocked = false; state.noticeUntil = 0; state.paused = false;
   startEnd();
 }
 function startEnd() {
@@ -78,6 +80,7 @@ function startChallenge(index) {
   state.turnTeam = 0; state.hammerTeam = 0; state.end = index + 1; state.totalEnds = CHALLENGES.length;
   state.score = [0, 0]; state.stonesLeft = [1, 0]; state.delivered = null;
   state.banner = ''; state.bannerUntil = 0; state.impactFx = null; clearSweep();
+  state.aimLocked = false; state.noticeUntil = 0; state.paused = false;
   state.brushTrail = []; state.particles = []; state.phase = 'aim';
   state.message = level.goal; state.call = level.name.toUpperCase();
 }
@@ -100,15 +103,19 @@ function throwStone(angle, weight, spin, callLabel) {
   state.stonesLeft[state.turnTeam]--;
   state.brushTrail = [];
   state.impactFx = null; state.hardHits = new Set();
-  state.phase = 'slide';
+  state.phase = 'slide'; state.aimLocked = false;
   state.call = callLabel || '';
   state.message = state.turnTeam === 0 ? 'Stone away — hold SPACE or the SWEEP button to sweep!' : 'Skip Nova delivers…';
   initAudio(); playRelease();
 }
 function maybeAiTurn() {
   if (state.mode === 'match' && state.phase === 'aim' && state.turnTeam === 1) {
-    state.phase = 'aiWait'; state.aiTimer = performance.now() + DIFFICULTIES[state.difficulty].aiThinkMs;
-    state.message = 'Skip Nova is reading the house…';
+    state.phase = 'aiWait'; state.call = ''; // last shot's call dies with the turn
+    // A foul/hogged notice keeps the message line for its full 1.5s: the AI
+    // waits it out instead of overwriting it the same frame.
+    const noticeLeft = state.noticeUntil - performance.now();
+    state.aiTimer = performance.now() + Math.max(DIFFICULTIES[state.difficulty].aiThinkMs, noticeLeft);
+    if (noticeLeft <= 0) state.message = 'Skip Nova is reading the house…';
   }
 }
 function finishShot() {
@@ -122,8 +129,9 @@ function finishShot() {
       b.team !== state.delivered.team && isGuard(b) && state.stones[i] && state.stones[i].out);
     if (foul) {
       state.stones = state.beforeShot;
-      state.delivered = null; state.impactFx = null; setSlideLevel(0, false);
+      state.delivered = null; state.impactFx = null; state.call = ''; setSlideLevel(0, false);
       state.message = 'Free guard zone foul! The guard is restored and the stone is removed.';
+      state.noticeUntil = performance.now() + 1500;
       playWhistle();
       const totalThrown = state.thrown[0] + state.thrown[1];
       if (totalThrown >= STONES_PER_END * 2) { finishEnd(); return; }
@@ -141,7 +149,7 @@ function finishShot() {
     if (passed) playScore(2); else playWhistle();
     return;
   }
-  if (hogged) { state.message = 'Hogged! The stone never fully crossed the hog line and is removed.'; playWhistle(); }
+  if (hogged) { state.message = 'Hogged! The stone never fully crossed the hog line and is removed.'; state.noticeUntil = performance.now() + 1500; playWhistle(); }
   const totalThrown = state.thrown[0] + state.thrown[1];
   if (totalThrown >= STONES_PER_END * 2) { finishEnd(); return; }
   // Settlement broadcast: only now, after out rules and any FGZ rollback,
@@ -157,12 +165,13 @@ function finishShot() {
     state.impactFx = null; // hit but nothing left play: no take-out claim
   }
   state.turnTeam = 1 - state.turnTeam;
-  state.phase = 'aim';
+  state.phase = 'aim'; state.call = ''; state.aimLocked = false;
   if (!hogged) state.message = describeEnd(state.stones, state.hammerTeam);
   maybeAiTurn();
 }
 function finishEnd() {
   const result = scoreEnd(state.stones);
+  state.impactFx = null; state.call = ''; state.aimLocked = false; // score banner stands alone
   state.phase = 'endScore'; state.endTimer = performance.now() + 3400;
   state.scoringStones = result.team === -1 ? [] :
     state.stones.filter(s => s.team === result.team && inHouse(s) &&
@@ -367,11 +376,11 @@ canvas.addEventListener('pointermove', e => {
     const dx = p.x - drag.start.x, dy = p.y - drag.start.y;
     // Aim only follows inside the sheet: drifting over the button bar or
     // scoreboard must not swing the line.
-    if (state.phase === 'aim' && state.turnTeam === 0 && onSheet(p) && Math.hypot(dx, dy) > 12) {
+    if (!state.aimLocked && state.phase === 'aim' && state.turnTeam === 0 && onSheet(p) && Math.hypot(dx, dy) > 12) {
       state.aimAngle = Math.atan2(dy, Math.max(30, dx));
       state.weight = clampWeight(190 + Math.hypot(dx, dy) * 0.85);
     }
-  } else if (state.phase === 'aim' && state.turnTeam === 0 && onSheet(p) && p.x > SHEET.hack.x + 40) {
+  } else if (!state.aimLocked && state.phase === 'aim' && state.turnTeam === 0 && onSheet(p) && p.x > SHEET.hack.x + 40) {
     state.aimAngle = Math.atan2(p.y - SHEET.hack.y, p.x - SHEET.hack.x) - state.spin * 0.045;
   }
 });
@@ -383,7 +392,17 @@ canvas.addEventListener('pointerup', e => {
   releasePointer(e); // wherever the release happens, the brush stops
   if (drag && !state.paused && !state.help && state.phase === 'aim' && state.turnTeam === 0 && p.y < 640) {
     const dx = drag.now.x - drag.start.x, dy = drag.now.y - drag.start.y;
-    if (Math.hypot(dx, dy) > 55 && dx > 25) throwStone(state.aimAngle, state.weight, state.spin, 'YOUR SHOT');
+    if (Math.hypot(dx, dy) <= 8 && onSheet(p)) {
+      // Click/tap the ice toggles the aim lock: locked, the line stays put
+      // while the mouse travels to THROW (hover no longer swings it);
+      // click again to unlock and re-aim. Locking first aims at the click.
+      if (state.aimLocked) state.aimLocked = false;
+      else if (p.x > SHEET.hack.x + 40) {
+        state.aimAngle = Math.atan2(p.y - SHEET.hack.y, p.x - SHEET.hack.x) - state.spin * 0.045;
+        state.aimLocked = true;
+      }
+    } else if (!state.aimLocked && Math.hypot(dx, dy) > 55 && dx > 25)
+      throwStone(state.aimAngle, state.weight, state.spin, 'YOUR SHOT');
   }
   drag = null;
 });
@@ -427,6 +446,7 @@ const titleCards = [
   { id: 'tutorial', x: 830, y: 430, w: 300, h: 150, title: '30-SECOND TUTORIAL', sub: 'Aim · weight · sweep' },
 ];
 function titleClick(p) {
+  state.paused = false; // belt and braces: the menu never carries a pause in
   for (const c of titleCards) {
     if (p.x >= c.x && p.x <= c.x + c.w && p.y >= c.y && p.y <= c.y + c.h) {
       if (c.id === 'match') { state.totalEnds = DEFAULT_ENDS; resetMatch(); }
@@ -454,7 +474,7 @@ window.addEventListener('keydown', e => {
   else if (k === 'arrowdown' || k === 's') state.weight = clampWeight(state.weight - 6);
   else if (k === 'q') state.spin = -1;
   else if (k === 'e') state.spin = 1;
-  else if (k === 'p') state.paused = !state.paused;
+  else if (k === 'p' && state.phase !== 'title') state.paused = !state.paused; // no invisible pause on the menu
   else if (k === 'm') toggleMute();
   else if (k === 'h' || k === '?') state.help = !state.help;
   else if (k === 'escape') { state.help = false; state.paused = false; }
@@ -505,6 +525,7 @@ function drawHelp() {
   ctx.fillStyle = INK; setType(ctx, 600, 17, 0); ctx.textAlign = 'left';
   const lines = [
     '1 · AIM — Move the mouse or drag: the dotted line bends with your curl.',
+    '      Click the ice to lock the line, then hit THROW; click again to re-aim.',
     '2 · WEIGHT — Drag further (or W/S, wheel) for a heavier stone. The ring',
     '      shows where it stops; CONTACT! means it will hit that stone.',
     '3 · CURL — Q = left, E = right. Rotation bends the line as it slows.',
@@ -516,7 +537,7 @@ function drawHelp() {
     'back line remove stones. First five shots: guards are protected',
     '(free guard zone) — knock one out and the sheet is restored.',
   ];
-  lines.forEach((line, i) => ctx.fillText(line, 250, 222 + i * 34));
+  lines.forEach((line, i) => ctx.fillText(line, 250, 214 + i * 32));
   ctx.textAlign = 'center'; ctx.fillStyle = GOLD; setType(ctx, 700, 13, 1.2);
   ctx.fillText('Click anywhere to play', 640, 580);
 }
@@ -594,6 +615,11 @@ function draw(t) {
     ctx.beginPath(); ctx.roundRect(bx, y + 16, bw, 12, 6); ctx.fill();
     ctx.save(); ctx.beginPath(); ctx.roundRect(bx, y + 16, bw, 12, 6); ctx.clip();
     ctx.fillStyle = grad; ctx.fillRect(bx, y + 16, bw * frac, 12); ctx.restore();
+  }
+  if (state.phase === 'aim' && state.turnTeam === 0 && state.aimLocked) {
+    glassPanel(ctx, 466, 594, 330, 44, 16, 0.92);
+    ctx.textAlign = 'center'; ctx.fillStyle = GOLD; setType(ctx, 700, 13, 1);
+    ctx.fillText('AIM LOCKED · CLICK ICE TO RE-AIM', 631, 622);
   }
   if (state.phase === 'slide' && state.delivered) {
     // Fastest live stone: after a take-out the delivered rock may be nearly

@@ -1,8 +1,5 @@
 # Glacier Cup — Championship Curling
 
-[![make.fun · best-curling-game-20261228-2125](https://make.fun/badge/best-curling-game-20261228-2125.svg)](https://make.fun/bounty/best-curling-game-20261228-2125?utm_source=github&utm_medium=readme&utm_campaign=best-curling-game-20261228-2125)
-[![rank](https://make.fun/badge/best-curling-game-20261228-2125/yu-yuan-syf/glacier-cup/rank.svg)](https://make.fun/bounty/best-curling-game-20261228-2125/leaderboard?utm_source=github&utm_medium=readme&utm_campaign=best-curling-game-20261228-2125)
-[![reward](https://make.fun/badge/best-curling-game-20261228-2125/yu-yuan-syf/glacier-cup/reward.svg)](https://make.fun/bounty/best-curling-game-20261228-2125?utm_source=github&utm_medium=readme&utm_campaign=best-curling-game-20261228-2125)
 An original, complete curling game that plays offline in a desktop browser from static
 files — no build step, no network requests, no external assets. You skip the Ruby stones
 against Skip Nova's Gold team at the Aurora Iceworks: draw to the button, lay guards,
@@ -33,6 +30,7 @@ Open `game/index.html` in a desktop browser (or serve this folder and open `/gam
 | Input | Action |
 | --- | --- |
 | Mouse move | Aim (the dotted line bends with your curl) |
+| Click / tap ice | Lock the aim line (click again to re-aim), then THROW |
 | Drag + release | Set direction and weight, release to throw |
 | W / S or wheel | Weight up / down |
 | Q / E or buttons | Left / right curl (straight in the middle) |
@@ -40,7 +38,7 @@ Open `game/index.html` in a desktop browser (or serve this folder and open `/gam
 | Enter | Throw with current aim |
 | P / M / H | Pause / mute / help |
 
-Touch works too: drag to throw, hold the big SWEEP button while the stone slides.
+Touch works too: tap the ice to lock your line, drag to throw, hold the big SWEEP button while the stone slides.
 
 ## Rules implemented
 
